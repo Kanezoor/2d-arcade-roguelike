@@ -253,6 +253,7 @@ export default class RoomLayoutRegistry {
     obstaclePoolId = null,
     seed = 0,
     validationOptions = {},
+    excludeLayoutIds = [],
   } = {}) {
     if (!room || typeof room.id !== "string") throw new TypeError("selectForRoom requires a room definition.");
     assertId(poolId, "Room layout poolId");
@@ -261,10 +262,14 @@ export default class RoomLayoutRegistry {
       throw new TypeError("Room layout seed must be an unsigned 32-bit integer.");
     }
     if (obstaclePoolId !== null) assertId(obstaclePoolId, "Obstacle pool id");
+    if (!Array.isArray(excludeLayoutIds) || excludeLayoutIds.some(id => typeof id !== "string" || !id.trim())) {
+      throw new TypeError("excludeLayoutIds must be an array of non-empty layout ids.");
+    }
+    const excluded = new Set(excludeLayoutIds);
 
     const random = createRandom(seed);
     const candidates = [...this.layouts.values()]
-      .filter(layout => (layout.poolWeights[poolId] ?? 0) > 0 && layoutSupportsRoom(layout, room))
+      .filter(layout => !excluded.has(layout.id) && (layout.poolWeights[poolId] ?? 0) > 0 && layoutSupportsRoom(layout, room))
       .map(layout => ({ ...layout, weight: layout.poolWeights[poolId] }))
       .sort((a, b) => a.id.localeCompare(b.id));
 

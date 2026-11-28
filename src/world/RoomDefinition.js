@@ -200,6 +200,15 @@ export default class RoomDefinition {
     if (!Number.isInteger(input.version) || input.version < 1) {
       throw new TypeError(`Room "${this.id}" roomLayout.version must be a positive integer.`);
     }
+    if (input.compositionType !== undefined && !["open", "authored", "procedural"].includes(input.compositionType)) {
+      throw new TypeError(`Room "${this.id}" roomLayout.compositionType is unsupported.`);
+    }
+    if (input.compositionId !== undefined && (typeof input.compositionId !== "string" || !input.compositionId.trim())) {
+      throw new TypeError(`Room "${this.id}" roomLayout.compositionId must be a non-empty string when provided.`);
+    }
+    if (input.fallbackUsed !== undefined && typeof input.fallbackUsed !== "boolean") {
+      throw new TypeError(`Room "${this.id}" roomLayout.fallbackUsed must be a boolean when provided.`);
+    }
     if (!Number.isInteger(input.seed) || input.seed < 0 || input.seed > 0xffffffff) {
       throw new TypeError(`Room "${this.id}" roomLayout.seed must be an unsigned 32-bit integer.`);
     }

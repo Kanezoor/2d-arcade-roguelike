@@ -2,6 +2,8 @@ import FloorModel from "./FloorModel.js";
 import { getRoomTemplate } from "./RoomTemplateRegistry.js";
 import RunProgressionContext from "../progression/RunProgressionContext.js";
 import { createDefaultRoomLayoutRegistry } from "./RoomLayoutRegistry.js";
+import RoomCompositionResolver from "./RoomCompositionResolver.js";
+import { createDefaultProceduralRoomPatternRegistry } from "./ProceduralRoomPatternRegistry.js";
 
 const DIRECTIONS = [
   { name: "north", dx: 0, dy: -1 },
@@ -456,6 +458,8 @@ export default class FloorGenerator {
     baseGenerationOptions = {},
     generationOverrides = {},
     roomLayoutRegistry = createDefaultRoomLayoutRegistry(),
+    roomCompositionResolver = null,
+    proceduralPatternRegistry = createDefaultProceduralRoomPatternRegistry(),
     archetypeId = "default",
     variantId = "default",
     generationVersion = 1,
@@ -501,8 +505,11 @@ export default class FloorGenerator {
         floorSeed,
       },
       roomLayoutRegistry,
+      roomCompositionResolver,
+      proceduralPatternRegistry,
       roomLayoutPoolId: resolvedProfile.contentPools.roomLayoutPoolId ?? "starter",
       obstaclePoolId: resolvedProfile.contentPools.obstaclePoolId ?? null,
+      roomCompositionWeights: resolvedProfile.contentPools.roomCompositionWeights ?? generationOptions.roomCompositionWeights ?? null,
     });
   }
 
@@ -516,8 +523,11 @@ export default class FloorGenerator {
     seed = null,
     generationProfile = null,
     roomLayoutRegistry = createDefaultRoomLayoutRegistry(),
+    roomCompositionResolver = null,
+    proceduralPatternRegistry = createDefaultProceduralRoomPatternRegistry(),
     roomLayoutPoolId = "starter",
     obstaclePoolId = null,
+    roomCompositionWeights = null,
     roomLayoutValidationOptions = {},
     minRooms = 10,
     maxRooms = 15,
@@ -744,8 +754,18 @@ export default class FloorGenerator {
       throw new TypeError("roomLayoutPoolId must be a non-empty string.");
     }
 
-    // Layout selection uses independent per-room seeds. It cannot shift the
-    // random stream used to build the floor graph, room types or footprints.
+    if (roomCompositionWeights !== null && (!roomCompositionWeights || typeof roomCompositionWeights !== "object" || Array.isArray(roomCompositionWeights))) {
+      throw new TypeError("roomCompositionWeights must be an object or null.");
+    }
+    const compositionResolver = roomCompositionWeights === null
+      ? null
+      : (roomCompositionResolver ?? new RoomCompositionResolver({
+        authoredLayoutRegistry: roomLayoutRegistry,
+        proceduralPatternRegistry,
+      }));
+
+    // Composition selection uses independent per-room seeds. It cannot shift
+    // the random stream used to build the floor graph, room types or footprints.
     for (const room of floor.rooms.values()) {
       const roomLayoutSeed = deriveFloorSeed(actualSeed, {
         floorId: `${id}:${room.id}:layout`,
@@ -753,12 +773,20 @@ export default class FloorGenerator {
         pathId,
         modifierIds: [],
       });
-      const assignment = roomLayoutRegistry.selectForRoom(room, {
-        poolId: roomLayoutPoolId,
-        obstaclePoolId,
-        seed: roomLayoutSeed,
-        validationOptions: roomLayoutValidationOptions,
-      });
+      const assignment = compositionResolver
+        ? compositionResolver.resolveForRoom(room, {
+          poolId: roomLayoutPoolId,
+          obstaclePoolId,
+          seed: roomLayoutSeed,
+          roomCompositionWeights,
+          validationOptions: roomLayoutValidationOptions,
+        })
+        : roomLayoutRegistry.selectForRoom(room, {
+          poolId: roomLayoutPoolId,
+          obstaclePoolId,
+          seed: roomLayoutSeed,
+          validationOptions: roomLayoutValidationOptions,
+        });
       room.setRoomLayout(assignment);
     }
 
