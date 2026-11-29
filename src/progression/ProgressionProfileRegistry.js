@@ -249,6 +249,7 @@ export function createDefaultProgressionProfileRegistry() {
         },
         contentPools: {
           enemyPoolId: "basic",
+          enemySpawnProfilePoolId: "basic",
           roomLayoutPoolId: "starter",
           obstaclePoolId: "minimal",
           roomCompositionWeights: { open: 35, authored: 40, procedural: 25 },
@@ -285,6 +286,7 @@ export function createDefaultProgressionProfileRegistry() {
         },
         contentPools: {
           enemyPoolId: "expanded",
+          enemySpawnProfilePoolId: "expanded",
           roomLayoutPoolId: "intermediate",
           obstaclePoolId: "mixed",
           roomCompositionWeights: { open: 20, authored: 40, procedural: 40 },
@@ -321,6 +323,7 @@ export function createDefaultProgressionProfileRegistry() {
         },
         contentPools: {
           enemyPoolId: "advanced",
+          enemySpawnProfilePoolId: "advanced",
           roomLayoutPoolId: "complex",
           obstaclePoolId: "dangerous",
           roomCompositionWeights: { open: 10, authored: 35, procedural: 55 },

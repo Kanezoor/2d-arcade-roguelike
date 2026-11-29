@@ -1,7 +1,7 @@
 import { spawnEnemy } from "./EnemyManager.js";
 import Boss from "../entities/Boss.js";
 import Reward from "../entities/Reward.js";
-import FloorGenerator, { createRunSeed } from "../world/FloorGenerator.js";
+import FloorGenerator, { createRunSeed, deriveFloorSeed } from "../world/FloorGenerator.js";
 import FloorArchetype from "../world/FloorArchetype.js";
 import RunState from "../world/RunState.js";
 import RunProgressionContext from "../progression/RunProgressionContext.js";
@@ -25,6 +25,8 @@ import RoomTransitionController from "../world/RoomTransitionController.js";
 import { getRoomCameraLayout } from "../world/RoomCameraLayout.js";
 import RoomEnvironmentRuntime from "../world/RoomEnvironmentRuntime.js";
 import { createDefaultEnvironmentalObjectRegistry } from "../world/EnvironmentalObjectRegistry.js";
+import { createDefaultRoomSpawnProfileRegistry } from "../world/RoomSpawnProfileRegistry.js";
+import { createDefaultEnemyEncounterPlanner } from "../world/EnemyEncounterPlanner.js";
 
 export default class RoomManager {
   constructor(scene) {
@@ -120,6 +122,8 @@ export default class RoomManager {
     this.roomFloorGraphics = null;
     this.environmentObjectRegistry = createDefaultEnvironmentalObjectRegistry();
     this.roomEnvironment = null;
+    this.roomSpawnProfileRegistry = createDefaultRoomSpawnProfileRegistry();
+    this.enemyEncounterPlanner = createDefaultEnemyEncounterPlanner();
   }
 
   start() {
@@ -142,6 +146,7 @@ export default class RoomManager {
 
     this.currentRoomData = this.rooms[this.currentRoom - 1];
     const room = this.currentRoomData;
+    this.clearRoomEnvironment();
 
     this.currentRoomId = room.id;
     this.runState.setCurrentLocation(this.floor.id, room.id);
@@ -168,11 +173,9 @@ export default class RoomManager {
 
     this.door.isDoor = true;
 
-    for (const enemyGroup of room.enemies) {
-      for (let i = 0; i < enemyGroup.count; i++) {
-        spawnEnemy(this.scene, enemyGroup.type);
-      }
-    }
+    const roomState = this.floor.getRoomState(room.id);
+    this.createRoomEnvironment(room, roomState);
+    this.spawnRoomEncounter(room, roomState);
   }
 
   loadRoom(roomId, entryDirection = null) {
@@ -249,48 +252,86 @@ export default class RoomManager {
       return true;
     }
 
-    const enemyGroups = this.getEnemyGroupsForRoom(room);
-
-    for (const enemyGroup of enemyGroups) {
-      for (let index = 0; index < enemyGroup.count; index++) {
-        spawnEnemy(this.scene, enemyGroup.type);
-      }
-    }
+    this.spawnRoomEncounter(room, roomState);
 
     return true;
   }
 
   getEnemyGroupsForRoom(room) {
-  
-    if (Array.isArray(room.enemies) && room.enemies.length > 0) {
-      return room.enemies;
-    }
+    // Explicit, authored room groups remain supported. Generated combat rooms
+    // use the progression-aware encounter planner instead of room-number rules.
+    return Array.isArray(room.enemies) ? room.enemies : [];
+  }
 
-    if (room.type !== "combat") {
+  createEnemySpawnPlan(room) {
+    const generationProfile = this.floor.generationProfile ?? {};
+    const contentPools = generationProfile.contentPools ?? {};
+    const difficulty = generationProfile.difficulty ?? {};
+    const compositionPoolId = contentPools.enemyPoolId ?? "basic";
+    const spawnProfilePoolId = contentPools.enemySpawnProfilePoolId ?? compositionPoolId;
+    const modifierIds = this.runProgressionContext?.modifierIds ?? [];
+    const spawnSeed = deriveFloorSeed(this.floor.seed ?? this.runSeed, {
+      floorId: `${this.floor.id}:${room.id}:enemy-spawn-slots`,
+      depth: this.floor.depth,
+      pathId: this.floor.pathId,
+      modifierIds,
+    });
+    const encounterSeed = deriveFloorSeed(this.floor.seed ?? this.runSeed, {
+      floorId: `${this.floor.id}:${room.id}:enemy-composition`,
+      depth: this.floor.depth,
+      pathId: this.floor.pathId,
+      modifierIds,
+    });
+    // Resolve against every possible doorway, not only the doorway used on
+    // this visit. This keeps the saved plan identical when the player enters
+    // the same room from a different direction on a later visit.
+    const entryPositions = (room.ports ?? []).map(port =>
+      getRoomInteriorEntrySpawnPosition(room, port)
+    );
+    const spawnProfile = this.roomSpawnProfileRegistry.selectForRoom(room, {
+      poolId: spawnProfilePoolId,
+      seed: spawnSeed,
+      environment: this.roomEnvironment,
+      playerPosition: null,
+      entryPositions,
+    });
+    const plan = this.enemyEncounterPlanner.planEncounter(room, spawnProfile, {
+      poolId: compositionPoolId,
+      seed: encounterSeed,
+      encounterBudget: difficulty.encounterBudget ?? 10,
+      maxEnemyTier: difficulty.maxEnemyTier ?? 1,
+      explicitGroups: room.enemies?.length ? room.enemies : null,
+    });
+
+    return {
+      ...plan,
+      spawnProfilePoolId,
+      layoutDensity: room.roomLayout?.density ?? "open",
+      generatedFrom: "progression-profile",
+    };
+  }
+
+  spawnRoomEncounter(room, roomState = this.floor.getRoomState(room.id)) {
+    if (room.type !== "combat" && !(Array.isArray(room.enemies) && room.enemies.length > 0)) {
       return [];
     }
-
-  
-    const roomNumber = Number(room.id.match(/room-(\d+)$/)?.[1] ?? 1);
-    const variant = roomNumber % 3;
-
-    if (variant === 0) {
-      return [
-        { type: "blue", count: 3 },
-        { type: "ranged", count: 1 },
-      ];
+    if (!room.enemySpawnPlan) {
+      room.setEnemySpawnPlan(this.createEnemySpawnPlan(room));
     }
-
-    if (variant === 1) {
-      return [
-        { type: "blue", count: 4 },
-      ];
+    const defeated = new Set(roomState?.defeatedEnemyIds ?? []);
+    const spawned = [];
+    for (const entry of room.enemySpawnPlan.entries) {
+      if (defeated.has(entry.id)) continue;
+      const enemy = spawnEnemy(this.scene, entry.enemyType, {
+        id: entry.id,
+        spawnPointId: entry.spawnPointId,
+        role: entry.role,
+        x: entry.x,
+        y: entry.y,
+      });
+      if (enemy) spawned.push(enemy);
     }
-
-    return [
-      { type: "blue", count: 2 },
-      { type: "brute", count: 1 },
-    ];
+    return spawned;
   }
 
   createStaticWallSegment(start, end, thickness = 20, color = 0x444444) {

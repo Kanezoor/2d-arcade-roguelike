@@ -9,6 +9,9 @@ export default class Enemy {
     this.sprite = sprite;
     sprite.enemy = this;
     this.scene = scene;
+    this.id = config.id ?? null;
+    this.spawnPointId = config.spawnPointId ?? null;
+    this.spawnRole = config.spawnRole ?? null;
 
     this.health = config.health;
     this.maxHealth = config.health;
@@ -348,6 +351,11 @@ export default class Enemy {
       );
 
       this.scene.player.gainExperience(this.xp);
+      if (this.id) {
+        const roomManager = this.scene.roomManager;
+        const roomState = roomManager?.floor?.getRoomState?.(roomManager.currentRoomId);
+        roomState?.recordDefeatedEnemy?.(this.id);
+      }
       this.sprite.destroy();
 
       this.scene.score = (this.scene.score ?? 0) + this.score;

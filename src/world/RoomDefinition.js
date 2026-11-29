@@ -57,6 +57,7 @@ export default class RoomDefinition {
     background = 0xffffff,
     outsideBackground = 0x171923,
     enemies = [],
+    enemySpawnPlan = null,
     cameraMode,
     isStartRoom = false,
     isBossRoom = false,
@@ -149,6 +150,8 @@ export default class RoomDefinition {
     this.background = background;
     this.outsideBackground = outsideBackground;
     this.enemies = cloneSerializable(enemies);
+    this.enemySpawnPlan = null;
+    if (enemySpawnPlan !== null) this.setEnemySpawnPlan(enemySpawnPlan);
     this.cameraMode = resolvedCameraMode;
     this.isStartRoom = Boolean(isStartRoom);
     this.isBossRoom = Boolean(isBossRoom || type === "boss");
@@ -182,6 +185,48 @@ export default class RoomDefinition {
     for (const inputPort of ports) {
       this.addPort(inputPort);
     }
+  }
+
+  setEnemySpawnPlan(input) {
+    if (input === null) {
+      this.enemySpawnPlan = null;
+      return null;
+    }
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new TypeError(`Room "${this.id}" enemySpawnPlan must be an object or null.`);
+    }
+    if (input.version !== 1) {
+      throw new TypeError(`Room "${this.id}" enemySpawnPlan.version must be 1.`);
+    }
+    for (const key of ["profileId", "poolId"]) {
+      if (typeof input[key] !== "string" || !input[key].trim()) {
+        throw new TypeError(`Room "${this.id}" enemySpawnPlan.${key} must be a non-empty string.`);
+      }
+    }
+    if (!Number.isInteger(input.seed) || input.seed < 0 || input.seed > 0xffffffff) {
+      throw new TypeError(`Room "${this.id}" enemySpawnPlan.seed must be an unsigned 32-bit integer.`);
+    }
+    if (!Array.isArray(input.entries)) {
+      throw new TypeError(`Room "${this.id}" enemySpawnPlan.entries must be an array.`);
+    }
+    const ids = new Set();
+    const spawnPointIds = new Set();
+    for (const entry of input.entries) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
+          typeof entry.id !== "string" || !entry.id.trim() ||
+          typeof entry.enemyType !== "string" || !entry.enemyType.trim() ||
+          typeof entry.spawnPointId !== "string" || !entry.spawnPointId.trim() ||
+          ![entry.x, entry.y].every(Number.isFinite) ||
+          entry.x < 0 || entry.x > this.width || entry.y < 0 || entry.y > this.height) {
+        throw new TypeError(`Room "${this.id}" enemy spawn entries require ids, archetypes and room-local coordinates.`);
+      }
+      if (ids.has(entry.id)) throw new Error(`Room "${this.id}" has duplicate enemy spawn id "${entry.id}".`);
+      if (spawnPointIds.has(entry.spawnPointId)) throw new Error(`Room "${this.id}" reuses spawn point "${entry.spawnPointId}".`);
+      ids.add(entry.id);
+      spawnPointIds.add(entry.spawnPointId);
+    }
+    this.enemySpawnPlan = cloneSerializable(input);
+    return this.enemySpawnPlan;
   }
 
   setRoomLayout(input) {
@@ -396,6 +441,7 @@ export default class RoomDefinition {
       background: this.background,
       outsideBackground: this.outsideBackground,
       enemies: cloneSerializable(this.enemies),
+      enemySpawnPlan: cloneSerializable(this.enemySpawnPlan),
       cameraMode: this.cameraMode,
       isStartRoom: this.isStartRoom,
       isBossRoom: this.isBossRoom,

@@ -28,42 +28,51 @@ export function createEnemies(scene) {
   scene.enemies = scene.add.group();
 }
 
-export function spawnEnemy(scene, enemyType = null) {
-  if (scene.isGameOver) return;
+function resolveLegacySpawnPoint(scene, room) {
+  // Compatibility for older callers that do not yet provide a saved spawn
+  // slot. These are deterministic room-relative anchors, not random samples
+  // around the player. New room loading always supplies an explicit plan.
+  const anchors = [
+    { x: 0.25, y: 0.25 }, { x: 0.75, y: 0.25 },
+    { x: 0.25, y: 0.75 }, { x: 0.75, y: 0.75 },
+    { x: 0.5, y: 0.2 }, { x: 0.5, y: 0.8 },
+  ].map(point => ({ x: Math.round(point.x * room.width), y: Math.round(point.y * room.height) }));
+  const player = scene.player?.sprite;
+  anchors.sort((a, b) => {
+    const da = player ? Math.hypot(a.x - player.x, a.y - player.y) : 0;
+    const db = player ? Math.hypot(b.x - player.x, b.y - player.y) : 0;
+    return db - da;
+  });
+  return anchors.find(point =>
+    isPointInsideRoom(room, point.x, point.y, 36) &&
+    isSpawnPositionClear(scene, point.x, point.y, 42)
+  ) ?? null;
+}
 
-  const room = scene.roomManager.currentRoomData;
+export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
+  if (scene.isGameOver) return null;
 
-  let rx, ry;
-  let dist = 0;
-  const safeRadius = 250;
+  const room = scene.roomManager?.currentRoomData;
+  if (!room) return null;
 
-  let attempts = 0;
+  let rx = Number.isFinite(spawnOptions.x) ? spawnOptions.x : null;
+  let ry = Number.isFinite(spawnOptions.y) ? spawnOptions.y : null;
 
-  do {
-    rx = Phaser.Math.Between(50, room.width - 50);
-    ry = Phaser.Math.Between(50, room.height - 50);
-    dist = Phaser.Math.Distance.Between(
-      scene.player.sprite.x,
-      scene.player.sprite.y,
-      rx,
-      ry
-    );
-    attempts += 1;
-  } while (
-    (dist < safeRadius ||
-      !isPointInsideRoom(room, rx, ry, 36) ||
-      !isSpawnPositionClear(scene, rx, ry, 42)) &&
-    attempts < 500
-  );
+  if (rx === null || ry === null) {
+    const fallback = resolveLegacySpawnPoint(scene, room);
+    if (!fallback) {
+      console.warn(`No safe enemy spawn anchor was available in room "${room.id}".`);
+      return null;
+    }
+    rx = fallback.x;
+    ry = fallback.y;
+  }
 
-  // Keep a safe fallback for unusually small/custom room geometries. The
-  // validated room-layout system preserves the center as a clear area.
-  if (
-    !isPointInsideRoom(room, rx, ry, 20) ||
-    !isSpawnPositionClear(scene, rx, ry, 36)
-  ) {
-    rx = room.width / 2;
-    ry = room.height / 2;
+  // Explicit room spawn plans are authoritative. Refuse an invalid saved point
+  // rather than silently moving an enemy to a random location.
+  if (!isPointInsideRoom(room, rx, ry, 24) || !isSpawnPositionClear(scene, rx, ry, 34)) {
+    console.warn(`Skipping invalid enemy spawn point for room "${room.id}" at (${rx}, ${ry}).`);
+    return null;
   }
 
   const isBrute = enemyType === 'brute';
@@ -175,6 +184,9 @@ export function spawnEnemy(scene, enemyType = null) {
     }
   }
 
+  config.id = spawnOptions.id ?? null;
+  config.spawnPointId = spawnOptions.spawnPointId ?? null;
+  config.spawnRole = spawnOptions.role ?? null;
   return new Enemy(sprite, config, scene);
 }
 
