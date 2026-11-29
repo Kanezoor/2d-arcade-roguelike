@@ -483,6 +483,7 @@ export default class ProceduralRoomPatternRegistry {
           componentMotifs,
           placements: resolvePlacements(room, placements),
           validationWarnings: clone(report.warnings),
+          validationSummary: clone(report.quality ?? null),
           metadata: {
             ...clone(composition.metadata),
             compositionName: composition.name,
@@ -560,6 +561,7 @@ export default class ProceduralRoomPatternRegistry {
             compositionId: pattern.id,
             placements: resolvePlacements(room, generated),
             validationWarnings: clone(report.warnings),
+            validationSummary: clone(report.quality ?? null),
             metadata: {
               ...clone(pattern.metadata),
               patternName: pattern.name,

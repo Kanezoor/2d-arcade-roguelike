@@ -18,3 +18,19 @@ assert.equal(isSpawnPositionClear(scene, 400, 400, 20), true);
 assert.equal(isSpawnPositionClear({ roomManager: {} }, 400, 400), true);
 
 console.log("Environmental spawn clearance tests passed (solid objects block spawns; sensor hazards do not).");
+
+let shapeAwareQuery = null;
+const shapeAwareScene = {
+  roomManager: {
+    roomEnvironment: {
+      isPositionClear: (x, y, padding) => {
+        shapeAwareQuery = { x, y, padding };
+        return x === 320 && y === 240 && padding === 28;
+      },
+    },
+  },
+};
+assert.equal(isSpawnPositionClear(shapeAwareScene, 320, 240, 28), true,
+  "enemy spawning should defer to the environment runtime's shape-aware clearance check");
+assert.deepEqual(shapeAwareQuery, { x: 320, y: 240, padding: 28 });
+assert.equal(isSpawnPositionClear(shapeAwareScene, 100, 100, 28), false);

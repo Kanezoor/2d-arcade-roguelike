@@ -1,3 +1,4 @@
+import { validateRoomLayoutQuality } from "./RoomLayoutQualityValidator.js";
 import { getRoomOutlinePoints, isPointInsideRoom } from "./RoomGeometry.js";
 import { resolveRoomPortFrame } from "./RoomEntranceGeometry.js";
 
@@ -237,7 +238,20 @@ export function validateRoomLayout(room, placements, options = {}) {
     }
   }
 
-  return { valid: errors.length === 0, errors, warnings };
+  const qualityOptions = options.quality ?? options;
+  if (options.validatePlayability !== false) {
+    const qualityReport = validateRoomLayoutQuality(room, placements, qualityOptions);
+    errors.push(...qualityReport.errors);
+    warnings.push(...qualityReport.warnings);
+    return {
+      valid: errors.length === 0,
+      errors,
+      warnings,
+      quality: qualityReport.quality,
+    };
+  }
+
+  return { valid: errors.length === 0, errors, warnings, quality: null };
 }
 
 export function assertValidRoomLayout(room, placements, options = {}) {

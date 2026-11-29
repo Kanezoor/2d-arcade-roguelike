@@ -1,3 +1,4 @@
+import { validateRoomLayout } from "./RoomLayoutValidator.js";
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
@@ -104,11 +105,12 @@ export default class RoomCompositionResolver {
     this.proceduralPatternRegistry = proceduralPatternRegistry;
   }
 
-  createOpenAssignment(room, { poolId, seed, fallbackUsed = false, fallbackReason = null } = {}) {
+  createOpenAssignment(room, { poolId, seed, fallbackUsed = false, fallbackReason = null, validationOptions = {} } = {}) {
     const fallback = this.authoredLayoutRegistry.get("open_basic");
     if (!fallback) throw new Error('RoomCompositionResolver requires the "open_basic" authored layout.');
     const emptyVariant = fallback.variants.find(variant => variant.weight > 0 && variant.placements.length === 0);
     if (!emptyVariant) throw new Error('The "open_basic" layout must contain a positive-weight empty variant.');
+    const validationReport = validateRoomLayout(room, [], validationOptions);
     return {
       version: 1,
       layoutId: "open_basic",
@@ -122,7 +124,8 @@ export default class RoomCompositionResolver {
       density: "open",
       obstacleCount: 0,
       placements: [],
-      validationWarnings: [],
+      validationWarnings: clone(validationReport.warnings),
+      validationSummary: clone(validationReport.quality ?? null),
       metadata: clone(fallback.metadata),
     };
   }
@@ -144,12 +147,12 @@ export default class RoomCompositionResolver {
     // Shops and treasure rooms stay intentionally readable in this first
     // composition pass. Their dedicated arrangements can be added later.
     if (room.type !== "combat") {
-      return this.createOpenAssignment(room, { poolId, seed });
+      return this.createOpenAssignment(room, { poolId, seed, validationOptions });
     }
 
     const random = createRandom(seed);
     const strategy = chooseStrategy(weights, random);
-    if (strategy === "open") return this.createOpenAssignment(room, { poolId, seed });
+    if (strategy === "open") return this.createOpenAssignment(room, { poolId, seed, validationOptions });
 
     // Give each strategy an independent sub-seed so internal registry changes
     // cannot alter strategy selection or a different room's generated content.
@@ -207,6 +210,7 @@ export default class RoomCompositionResolver {
       seed,
       fallbackUsed: true,
       fallbackReason: lastFailure ?? `no-valid-${strategy}-layout`,
+      validationOptions,
     });
   }
 }

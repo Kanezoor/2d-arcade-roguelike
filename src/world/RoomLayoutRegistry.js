@@ -315,6 +315,7 @@ export default class RoomLayoutRegistry {
           fallbackUsed: false,
           placements: resolvePlacements(room, variant.placements),
           validationWarnings: clone(report.warnings),
+          validationSummary: clone(report.quality ?? null),
           metadata: clone(layout.metadata),
         };
       }
@@ -336,6 +337,7 @@ export default class RoomLayoutRegistry {
       fallbackReason: candidates.length === 0 ? "no-compatible-layout" : "no-valid-layout-variant",
       placements: resolvePlacements(room, fallbackVariant.placements),
       validationWarnings: [],
+      validationSummary: clone(validateRoomLayout(room, [], validationOptions).quality ?? null),
       metadata: clone(fallback.metadata),
     };
   }

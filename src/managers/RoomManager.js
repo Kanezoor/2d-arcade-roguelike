@@ -62,7 +62,7 @@ export default class RoomManager {
     );
     this.runSeed = createRunSeed();
     this.runProgressionContext = new RunProgressionContext({
-      depth: 5,
+      depth: 6,
       pathId: "default",
       modifierIds: [],
     });

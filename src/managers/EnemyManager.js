@@ -6,7 +6,13 @@ import { isPointInsideRoom } from "../world/RoomGeometry.js";
 import { updateCoverCombatAI } from "../ai/CoverCombatAI.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
-  const objects = scene.roomManager?.roomEnvironment?.getGameObjects?.() ?? [];
+  const environment = scene.roomManager?.roomEnvironment;
+  // Prefer the environment runtime's shape-aware collision query. The fallback
+  // keeps compatibility with tests and scenes that expose only game objects.
+  if (typeof environment?.isPositionClear === "function") {
+    return environment.isPositionClear(x, y, padding);
+  }
+  const objects = environment?.getGameObjects?.() ?? [];
   return objects.every(object => {
     const environmentalObject = object.environmentalObject;
     if (!environmentalObject?.blocksMovement || typeof object.getBounds !== "function") return true;
