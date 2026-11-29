@@ -206,6 +206,12 @@ export default class RoomDefinition {
     if (input.compositionId !== undefined && (typeof input.compositionId !== "string" || !input.compositionId.trim())) {
       throw new TypeError(`Room "${this.id}" roomLayout.compositionId must be a non-empty string when provided.`);
     }
+    if (input.density !== undefined && !["open", "light", "medium", "dense"].includes(input.density)) {
+      throw new TypeError(`Room "${this.id}" roomLayout.density is unsupported.`);
+    }
+    if (input.obstacleCount !== undefined && (!Number.isInteger(input.obstacleCount) || input.obstacleCount < 0)) {
+      throw new TypeError(`Room "${this.id}" roomLayout.obstacleCount must be a non-negative integer.`);
+    }
     if (input.fallbackUsed !== undefined && typeof input.fallbackUsed !== "boolean") {
       throw new TypeError(`Room "${this.id}" roomLayout.fallbackUsed must be a boolean when provided.`);
     }
@@ -235,6 +241,16 @@ export default class RoomDefinition {
       }
       if (placement.width <= 0 || placement.height <= 0) {
         throw new RangeError(`Room "${this.id}" roomLayout placement "${placement.id}" dimensions must be positive.`);
+      }
+    }
+    if (input.obstacleCount !== undefined && input.obstacleCount !== input.placements.length) {
+      throw new Error(`Room "${this.id}" roomLayout.obstacleCount must match its placements length.`);
+    }
+    if (input.density !== undefined) {
+      const count = input.placements.length;
+      const actualDensity = count === 0 ? "open" : count <= 3 ? "light" : count <= 6 ? "medium" : "dense";
+      if (input.density !== actualDensity) {
+        throw new Error(`Room "${this.id}" roomLayout.density must match its ${count} placements (${actualDensity}).`);
       }
     }
     this.roomLayout = cloneSerializable(input);

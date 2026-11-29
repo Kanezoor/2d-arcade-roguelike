@@ -252,6 +252,7 @@ export function createDefaultProgressionProfileRegistry() {
           roomLayoutPoolId: "starter",
           obstaclePoolId: "minimal",
           roomCompositionWeights: { open: 35, authored: 40, procedural: 25 },
+          obstacleDensityWeights: { light: 65, medium: 35, dense: 0 },
           rewardPoolId: "starter",
         },
         difficulty: {
@@ -287,6 +288,7 @@ export function createDefaultProgressionProfileRegistry() {
           roomLayoutPoolId: "intermediate",
           obstaclePoolId: "mixed",
           roomCompositionWeights: { open: 20, authored: 40, procedural: 40 },
+          obstacleDensityWeights: { light: 20, medium: 60, dense: 20 },
           rewardPoolId: "standard",
         },
         difficulty: {
@@ -322,6 +324,7 @@ export function createDefaultProgressionProfileRegistry() {
           roomLayoutPoolId: "complex",
           obstaclePoolId: "dangerous",
           roomCompositionWeights: { open: 10, authored: 35, procedural: 55 },
+          obstacleDensityWeights: { light: 10, medium: 45, dense: 45 },
           rewardPoolId: "enhanced",
         },
         difficulty: {

@@ -31,6 +31,8 @@ assert.deepEqual(first, repeated, "same room seed and pool must produce the same
 assert.ok(first.layoutId);
 assert.ok(Array.isArray(first.placements));
 assert.equal(first.poolId, "starter");
+assert.ok(["open", "light", "medium", "dense"].includes(first.density));
+assert.equal(first.obstacleCount, first.placements.length);
 
 const shop = registry.selectForRoom(room({ type: "shop" }), {
   poolId: "complex", obstaclePoolId: "dangerous", seed: 9876,
@@ -41,7 +43,8 @@ assert.equal(shop.placements.length, 0);
 const tooSmall = registry.selectForRoom(room({ sizeTier: "small" }), {
   poolId: "starter", obstaclePoolId: "minimal", seed: 4,
 });
-assert.equal(tooSmall.layoutId, "open_basic", "small rooms should not receive medium-only layouts");
+assert.ok(["open", "light"].includes(tooSmall.density), "small rooms should only receive open or light layouts");
+assert.ok(tooSmall.placements.length <= 3, "small rooms must not receive medium/dense obstacle counts");
 
 const custom = new RoomLayoutRegistry({
   layouts: [

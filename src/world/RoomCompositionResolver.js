@@ -13,6 +13,47 @@ function createRandom(seed) {
   };
 }
 
+const DENSITY_KEYS = ["light", "medium", "dense"];
+
+function normalizeDensityWeights(input) {
+  if (input == null) return null;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("obstacleDensityWeights must be an object or null.");
+  }
+  const normalized = {};
+  for (const key of DENSITY_KEYS) {
+    const value = input[key] ?? 0;
+    if (!Number.isFinite(value) || value < 0) {
+      throw new TypeError(`obstacleDensityWeights.${key} must be a finite non-negative number.`);
+    }
+    normalized[key] = value;
+  }
+  const unknown = Object.keys(input).filter(key => !DENSITY_KEYS.includes(key));
+  if (unknown.length) throw new TypeError(`Unknown obstacle density key(s): ${unknown.join(", ")}.`);
+  if (Object.values(normalized).every(value => value === 0)) {
+    throw new RangeError("obstacleDensityWeights must contain at least one positive weight.");
+  }
+  return normalized;
+}
+
+function weightedOrder(entries, random) {
+  const remaining = [...entries];
+  const result = [];
+  while (remaining.length) {
+    const total = remaining.reduce((sum, entry) => sum + entry.weight, 0);
+    if (total <= 0) break;
+    let value = random() * total;
+    let selected = remaining[remaining.length - 1];
+    for (const entry of remaining) {
+      value -= entry.weight;
+      if (value < 0) { selected = entry; break; }
+    }
+    result.push(selected);
+    remaining.splice(remaining.indexOf(selected), 1);
+  }
+  return result;
+}
+
 function normalizeWeights(input) {
   const weights = input ?? { open: 35, authored: 40, procedural: 25 };
   if (!weights || typeof weights !== "object" || Array.isArray(weights)) {
@@ -78,6 +119,8 @@ export default class RoomCompositionResolver {
       ...(fallbackReason ? { fallbackReason } : {}),
       compositionType: "open",
       compositionId: "open_basic",
+      density: "open",
+      obstacleCount: 0,
       placements: [],
       validationWarnings: [],
       metadata: clone(fallback.metadata),
@@ -89,6 +132,7 @@ export default class RoomCompositionResolver {
     obstaclePoolId = null,
     seed = 0,
     roomCompositionWeights = null,
+    obstacleDensityWeights = null,
     validationOptions = {},
   } = {}) {
     if (!room || typeof room.id !== "string") throw new TypeError("resolveForRoom requires a room definition.");
@@ -96,6 +140,7 @@ export default class RoomCompositionResolver {
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new TypeError("Room composition seed must be an unsigned 32-bit integer.");
 
     const weights = normalizeWeights(roomCompositionWeights);
+    const densityWeights = normalizeDensityWeights(obstacleDensityWeights);
     // Shops and treasure rooms stay intentionally readable in this first
     // composition pass. Their dedicated arrangements can be added later.
     if (room.type !== "combat") {
@@ -109,41 +154,59 @@ export default class RoomCompositionResolver {
     // Give each strategy an independent sub-seed so internal registry changes
     // cannot alter strategy selection or a different room's generated content.
     const selectionSeed = Math.floor(random() * 0x100000000) >>> 0;
-    if (strategy === "authored") {
-      const assignment = this.authoredLayoutRegistry.selectForRoom(room, {
+    const densityOrder = densityWeights
+      ? weightedOrder(DENSITY_KEYS
+        .filter(key => densityWeights[key] > 0)
+        .map(key => ({ density: key, weight: densityWeights[key] })), createRandom(selectionSeed))
+      : [{ density: null, weight: 1 }];
+    const requestedDensity = densityOrder[0]?.density ?? null;
+    let lastFailure = null;
+
+    for (let densityIndex = 0; densityIndex < densityOrder.length; densityIndex++) {
+      const density = densityOrder[densityIndex].density;
+      if (strategy === "authored") {
+        const assignment = this.authoredLayoutRegistry.selectForRoom(room, {
+          poolId,
+          obstaclePoolId,
+          seed: (selectionSeed + densityIndex) >>> 0,
+          density,
+          validationOptions,
+          excludeLayoutIds: ["open_basic"],
+        });
+        if (!assignment.fallbackUsed && assignment.placements.length > 0) {
+          return {
+            ...assignment,
+            compositionType: "authored",
+            compositionId: assignment.layoutId,
+            ...(densityWeights ? { requestedDensity, densityFallbackUsed: densityIndex > 0 } : {}),
+          };
+        }
+        lastFailure = assignment.fallbackReason ?? "no-valid-authored-layout";
+        continue;
+      }
+
+      const assignment = this.proceduralPatternRegistry.generateForRoom(room, {
         poolId,
         obstaclePoolId,
-        seed: selectionSeed,
+        seed: (selectionSeed + densityIndex) >>> 0,
+        density,
         validationOptions,
-        excludeLayoutIds: ["open_basic"],
       });
-      if (!assignment.fallbackUsed && assignment.placements.length > 0) {
+      if (assignment) {
         return {
           ...assignment,
-          compositionType: "authored",
-          compositionId: assignment.layoutId,
+          selectionSeed,
+          ...(densityWeights ? { requestedDensity, densityFallbackUsed: densityIndex > 0 } : {}),
         };
       }
-      return this.createOpenAssignment(room, {
-        poolId,
-        seed,
-        fallbackUsed: true,
-        fallbackReason: "no-valid-authored-layout",
-      });
+      lastFailure = "no-valid-procedural-pattern";
     }
 
-    const assignment = this.proceduralPatternRegistry.generateForRoom(room, {
-      poolId,
-      obstaclePoolId,
-      seed: selectionSeed,
-      validationOptions,
-    });
-    if (assignment) return { ...assignment, selectionSeed };
     return this.createOpenAssignment(room, {
       poolId,
       seed,
       fallbackUsed: true,
-      fallbackReason: "no-valid-procedural-pattern",
+      fallbackReason: lastFailure ?? `no-valid-${strategy}-layout`,
     });
   }
 }

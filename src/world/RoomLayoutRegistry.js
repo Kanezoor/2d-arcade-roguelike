@@ -10,6 +10,15 @@ function assertId(value, label) {
   }
 }
 
+const ROOM_DENSITIES = new Set(["open", "light", "medium", "dense"]);
+
+function inferDensity(placementCount) {
+  if (placementCount === 0) return "open";
+  if (placementCount <= 3) return "light";
+  if (placementCount <= 6) return "medium";
+  return "dense";
+}
+
 function normalizePlacement(input, index, layoutId) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError(`Placement ${index} in layout "${layoutId}" must be an object.`);
@@ -117,6 +126,16 @@ function normalizeLayout(input) {
   if (!variants.some(variant => variant.weight > 0)) {
     throw new RangeError(`Room layout "${input.id}" must have at least one positive-weight variant.`);
   }
+  const density = input.density ?? inferDensity(variants.find(variant => variant.weight > 0).placements.length);
+  if (!ROOM_DENSITIES.has(density)) {
+    throw new TypeError(`Room layout "${input.id}" has unsupported density "${density}".`);
+  }
+  for (const variant of variants) {
+    const variantDensity = inferDensity(variant.placements.length);
+    if (variantDensity !== density) {
+      throw new Error(`Room layout "${input.id}" variant "${variant.id}" has ${variant.placements.length} placements (${variantDensity}), but the layout is tagged ${density}.`);
+    }
+  }
 
   return {
     id: input.id,
@@ -127,6 +146,7 @@ function normalizeLayout(input) {
     allowedTemplateIds: allowedTemplateIds ? [...allowedTemplateIds] : null,
     minimumSizeTier,
     minimumFootprint: clone(minimumFootprint),
+    density,
     variants,
     metadata: clone(input.metadata ?? {}),
   };
@@ -252,6 +272,7 @@ export default class RoomLayoutRegistry {
     poolId = "starter",
     obstaclePoolId = null,
     seed = 0,
+    density = null,
     validationOptions = {},
     excludeLayoutIds = [],
   } = {}) {
@@ -262,6 +283,9 @@ export default class RoomLayoutRegistry {
       throw new TypeError("Room layout seed must be an unsigned 32-bit integer.");
     }
     if (obstaclePoolId !== null) assertId(obstaclePoolId, "Obstacle pool id");
+    if (density !== null && !ROOM_DENSITIES.has(density)) {
+      throw new TypeError(`Unsupported room obstacle density "${density}".`);
+    }
     if (!Array.isArray(excludeLayoutIds) || excludeLayoutIds.some(id => typeof id !== "string" || !id.trim())) {
       throw new TypeError("excludeLayoutIds must be an array of non-empty layout ids.");
     }
@@ -269,7 +293,8 @@ export default class RoomLayoutRegistry {
 
     const random = createRandom(seed);
     const candidates = [...this.layouts.values()]
-      .filter(layout => !excluded.has(layout.id) && (layout.poolWeights[poolId] ?? 0) > 0 && layoutSupportsRoom(layout, room))
+      .filter(layout => !excluded.has(layout.id) && (layout.poolWeights[poolId] ?? 0) > 0 &&
+        layoutSupportsRoom(layout, room) && (density === null || layout.density === density))
       .map(layout => ({ ...layout, weight: layout.poolWeights[poolId] }))
       .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -285,6 +310,8 @@ export default class RoomLayoutRegistry {
           poolId,
           variantId: variant.id,
           seed,
+          density: layout.density,
+          obstacleCount: variant.placements.length,
           fallbackUsed: false,
           placements: resolvePlacements(room, variant.placements),
           validationWarnings: clone(report.warnings),
@@ -295,15 +322,16 @@ export default class RoomLayoutRegistry {
 
     const fallback = this.layouts.get("open_basic");
     if (!fallback) throw new Error('RoomLayoutRegistry requires an "open_basic" fallback layout.');
-    const fallbackVariant = fallback.variants.find(variant => variant.weight > 0 && variant.placements.length === 0)
-      ?? fallback.variants.find(variant => variant.weight > 0);
-    if (!fallbackVariant) throw new Error("RoomLayoutRegistry fallback layout has no positive-weight variant.");
+    const fallbackVariant = fallback.variants.find(variant => variant.weight > 0 && variant.placements.length === 0);
+    if (!fallbackVariant) throw new Error('RoomLayoutRegistry "open_basic" fallback must have a positive-weight empty variant.');
     return {
       version: 1,
       layoutId: fallback.id,
       poolId,
       variantId: fallbackVariant.id,
       seed,
+      density: "open",
+      obstacleCount: fallbackVariant.placements.length,
       fallbackUsed: true,
       fallbackReason: candidates.length === 0 ? "no-compatible-layout" : "no-valid-layout-variant",
       placements: resolvePlacements(room, fallbackVariant.placements),
@@ -334,10 +362,11 @@ export function createDefaultRoomLayoutRegistry() {
         id: "sparse_pillars",
         name: "Sparse Pillars",
         description: "Two isolated pillars leave the center and entrance approaches open.",
-        poolWeights: { starter: 2, intermediate: 0, complex: 0 },
+        poolWeights: { starter: 3, intermediate: 1, complex: 0.6 },
+        density: "light",
         allowedRoomTypes: ["combat"],
         allowedTemplateIds: ["square", "rectangle", "diamond", "circle", "octagon"],
-        minimumSizeTier: "medium",
+        minimumSizeTier: "small",
         placements: [],
         variants: [
           {
@@ -363,7 +392,8 @@ export function createDefaultRoomLayoutRegistry() {
         id: "pillar_arena",
         name: "Pillar Arena",
         description: "A four-pillar arrangement around an open center.",
-        poolWeights: { starter: 0, intermediate: 3, complex: 2 },
+        poolWeights: { starter: 1, intermediate: 3, complex: 2 },
+        density: "medium",
         allowedRoomTypes: ["combat"],
         minimumSizeTier: "medium",
         variants: [
@@ -394,7 +424,8 @@ export function createDefaultRoomLayoutRegistry() {
         id: "staggered_barricades",
         name: "Staggered Barricades",
         description: "Short wooden barricades create cover without sealing the central routes.",
-        poolWeights: { starter: 0, intermediate: 2, complex: 3 },
+        poolWeights: { starter: 0, intermediate: 3, complex: 3 },
+        density: "light",
         allowedRoomTypes: ["combat"],
         minimumSizeTier: "medium",
         variants: [
@@ -422,6 +453,7 @@ export function createDefaultRoomLayoutRegistry() {
         name: "Broken Stone Walls",
         description: "Short broken wall segments create cover while preserving central and entrance routes.",
         poolWeights: { starter: 0, intermediate: 0, complex: 1 },
+        density: "light",
         allowedRoomTypes: ["combat"],
         minimumSizeTier: "medium",
         variants: [
@@ -441,6 +473,7 @@ export function createDefaultRoomLayoutRegistry() {
         name: "Pit Pair",
         description: "Two floor pits create optional dangerous shortcuts while keeping the center and entrances clear.",
         poolWeights: { starter: 0, intermediate: 0, complex: 1 },
+        density: "light",
         allowedRoomTypes: ["combat"],
         minimumSizeTier: "medium",
         variants: [
@@ -460,6 +493,7 @@ export function createDefaultRoomLayoutRegistry() {
         name: "Spike Patches",
         description: "Small floor traps create dangerous zones away from the main entrance approaches.",
         poolWeights: { starter: 0, intermediate: 0, complex: 1 },
+        density: "light",
         allowedRoomTypes: ["combat"],
         minimumSizeTier: "medium",
         variants: [
@@ -475,25 +509,100 @@ export function createDefaultRoomLayoutRegistry() {
         metadata: { intent: "contact-hazards" },
       },
       {
-        id: "dense_cover",
-        name: "Dense Cover",
-        description: "A denser arrangement for large rooms and later progression.",
-        poolWeights: { starter: 0, intermediate: 0, complex: 2 },
+        id: "six_pillar_crossfire",
+        name: "Six Pillar Crossfire",
+        description: "Six pillars create several distinct cover pockets around an open central lane.",
+        poolWeights: { starter: 0.8, intermediate: 2, complex: 2 },
+        density: "medium",
         allowedRoomTypes: ["combat"],
-        minimumSizeTier: "large",
+        minimumSizeTier: "medium",
         variants: [
           {
-            id: "quad-and-pair",
+            id: "upper-lower-pairs",
             weight: 1,
             placements: [
-              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.25, y: 0.30, width: 0.08, height: 0.08, obstaclePools: ["dangerous"] },
-              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.75, y: 0.30, width: 0.08, height: 0.08, obstaclePools: ["dangerous"] },
-              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.25, y: 0.70, width: 0.08, height: 0.08, obstaclePools: ["dangerous"] },
-              { id: "pillar-se", definitionId: "stone_pillar", x: 0.75, y: 0.70, width: 0.08, height: 0.08, obstaclePools: ["dangerous"] },
+              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.29, y: 0.27, width: 0.07, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.71, y: 0.27, width: 0.07, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-mid-left", definitionId: "stone_pillar", x: 0.20, y: 0.39, width: 0.07, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-mid-right", definitionId: "stone_pillar", x: 0.80, y: 0.61, width: 0.07, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.29, y: 0.73, width: 0.07, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-se", definitionId: "stone_pillar", x: 0.71, y: 0.73, width: 0.07, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
             ],
           },
         ],
-        metadata: { intent: "dense-cover" },
+        metadata: { intent: "medium-multi-angle-cover" },
+      },
+      {
+        id: "barricade_corridors",
+        name: "Barricade Corridors",
+        description: "Four wooden barricades create staggered lanes without closing the central route.",
+        poolWeights: { starter: 0, intermediate: 2, complex: 3 },
+        density: "medium",
+        allowedRoomTypes: ["combat"],
+        minimumSizeTier: "medium",
+        variants: [
+          {
+            id: "split-lanes",
+            weight: 1,
+            placements: [
+              { id: "barricade-nw", definitionId: "wooden_barricade", x: 0.25, y: 0.31, width: 0.14, height: 0.04, rotation: -0.18, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-ne", definitionId: "wooden_barricade", x: 0.75, y: 0.31, width: 0.14, height: 0.04, rotation: 0.18, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-sw", definitionId: "wooden_barricade", x: 0.25, y: 0.69, width: 0.14, height: 0.04, rotation: 0.18, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-se", definitionId: "wooden_barricade", x: 0.75, y: 0.69, width: 0.14, height: 0.04, rotation: -0.18, obstaclePools: ["mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "wooden-cover-lanes" },
+      },
+      {
+        id: "mixed_pillar_barricades",
+        name: "Pillars and Barricades",
+        description: "A mixed six-object arrangement combines durable pillars with destructible wooden cover.",
+        poolWeights: { starter: 0, intermediate: 2, complex: 3 },
+        density: "medium",
+        allowedRoomTypes: ["combat"],
+        minimumSizeTier: "medium",
+        variants: [
+          {
+            id: "offset-cover",
+            weight: 1,
+            placements: [
+              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.30, y: 0.29, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.70, y: 0.29, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.30, y: 0.71, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-se", definitionId: "stone_pillar", x: 0.70, y: 0.71, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-west", definitionId: "wooden_barricade", x: 0.19, y: 0.50, width: 0.12, height: 0.035, rotation: 1.5708, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-east", definitionId: "wooden_barricade", x: 0.81, y: 0.50, width: 0.12, height: 0.035, rotation: 1.5708, obstaclePools: ["mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "mixed-material-cover" },
+      },
+      {
+        id: "dense_cover",
+        name: "Dense Cover",
+        description: "Eight pillars create a dense but deliberately separated cover field in large rooms.",
+        poolWeights: { starter: 0, intermediate: 0.8, complex: 3 },
+        density: "dense",
+        allowedRoomTypes: ["combat"],
+        minimumSizeTier: "medium",
+        variants: [
+          {
+            id: "eight-point-field",
+            weight: 1,
+            placements: [
+              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.30, y: 0.28, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.70, y: 0.28, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-left-upper", definitionId: "stone_pillar", x: 0.22, y: 0.38, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-right-upper", definitionId: "stone_pillar", x: 0.78, y: 0.38, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-left-lower", definitionId: "stone_pillar", x: 0.22, y: 0.62, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-right-lower", definitionId: "stone_pillar", x: 0.78, y: 0.62, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.30, y: 0.72, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-se", definitionId: "stone_pillar", x: 0.70, y: 0.72, width: 0.065, height: 0.065, obstaclePools: ["mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "dense-cover", minimumObstacleCount: 7 },
       },
     ],
   });

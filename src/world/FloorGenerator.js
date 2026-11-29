@@ -462,7 +462,7 @@ export default class FloorGenerator {
     proceduralPatternRegistry = createDefaultProceduralRoomPatternRegistry(),
     archetypeId = "default",
     variantId = "default",
-    generationVersion = 1,
+    generationVersion = 2,
   } = {}) {
     if (!profileRegistry || typeof profileRegistry.resolve !== "function") {
       throw new TypeError("generateForProgression requires a profileRegistry with a resolve() method.");
@@ -510,6 +510,7 @@ export default class FloorGenerator {
       roomLayoutPoolId: resolvedProfile.contentPools.roomLayoutPoolId ?? "starter",
       obstaclePoolId: resolvedProfile.contentPools.obstaclePoolId ?? null,
       roomCompositionWeights: resolvedProfile.contentPools.roomCompositionWeights ?? generationOptions.roomCompositionWeights ?? null,
+      obstacleDensityWeights: resolvedProfile.contentPools.obstacleDensityWeights ?? generationOptions.obstacleDensityWeights ?? null,
     });
   }
 
@@ -517,7 +518,7 @@ export default class FloorGenerator {
     id = "floor-1",
     archetypeId = "default",
     variantId = "default",
-    generationVersion = 1,
+    generationVersion = 2,
     depth = 1,
     pathId = "default",
     seed = null,
@@ -528,6 +529,7 @@ export default class FloorGenerator {
     roomLayoutPoolId = "starter",
     obstaclePoolId = null,
     roomCompositionWeights = null,
+    obstacleDensityWeights = null,
     roomLayoutValidationOptions = {},
     minRooms = 10,
     maxRooms = 15,
@@ -757,7 +759,10 @@ export default class FloorGenerator {
     if (roomCompositionWeights !== null && (!roomCompositionWeights || typeof roomCompositionWeights !== "object" || Array.isArray(roomCompositionWeights))) {
       throw new TypeError("roomCompositionWeights must be an object or null.");
     }
-    const compositionResolver = roomCompositionWeights === null
+    if (obstacleDensityWeights !== null && (!obstacleDensityWeights || typeof obstacleDensityWeights !== "object" || Array.isArray(obstacleDensityWeights))) {
+      throw new TypeError("obstacleDensityWeights must be an object or null.");
+    }
+    const compositionResolver = roomCompositionWeights === null && obstacleDensityWeights === null
       ? null
       : (roomCompositionResolver ?? new RoomCompositionResolver({
         authoredLayoutRegistry: roomLayoutRegistry,
@@ -779,6 +784,7 @@ export default class FloorGenerator {
           obstaclePoolId,
           seed: roomLayoutSeed,
           roomCompositionWeights,
+          obstacleDensityWeights,
           validationOptions: roomLayoutValidationOptions,
         })
         : roomLayoutRegistry.selectForRoom(room, {

@@ -10,6 +10,15 @@ function assertId(value, label) {
   }
 }
 
+const ROOM_DENSITIES = new Set(["open", "light", "medium", "dense"]);
+
+function inferDensity(placementCount) {
+  if (placementCount === 0) return "open";
+  if (placementCount <= 3) return "light";
+  if (placementCount <= 6) return "medium";
+  return "dense";
+}
+
 function createRandom(seed) {
   let state = seed >>> 0;
   return () => {
@@ -136,6 +145,14 @@ function normalizePattern(input) {
     };
   });
   if (!variants.some(variant => variant.weight > 0)) throw new RangeError(`Pattern "${input.id}" must have a positive-weight variant.`);
+  const density = input.density ?? inferDensity(variants.find(variant => variant.weight > 0).placements.length);
+  if (!ROOM_DENSITIES.has(density)) throw new TypeError(`Pattern "${input.id}" has unsupported density "${density}".`);
+  for (const variant of variants) {
+    const variantDensity = inferDensity(variant.placements.length);
+    if (variantDensity !== density) {
+      throw new Error(`Pattern "${input.id}" variant "${variant.id}" has ${variant.placements.length} placements (${variantDensity}), but the pattern is tagged ${density}.`);
+    }
+  }
   return {
     id: input.id,
     name: String(input.name ?? input.id),
@@ -145,6 +162,7 @@ function normalizePattern(input) {
     allowedTemplateIds: allowedTemplateIds ? [...allowedTemplateIds] : null,
     minimumSizeTier,
     minimumFootprint: clone(minimumFootprint),
+    density,
     variants,
     metadata: clone(input.metadata ?? {}),
   };
@@ -237,12 +255,14 @@ export default class ProceduralRoomPatternRegistry {
     poolId = "starter",
     obstaclePoolId = null,
     seed = 0,
+    density = null,
     validationOptions = {},
     maxAttemptsPerVariant = 8,
   } = {}) {
     if (!room || typeof room.id !== "string") throw new TypeError("generateForRoom requires a room definition.");
     assertId(poolId, "Procedural pattern poolId");
     if (obstaclePoolId !== null) assertId(obstaclePoolId, "Obstacle pool id");
+    if (density !== null && !ROOM_DENSITIES.has(density)) throw new TypeError(`Unsupported procedural obstacle density "${density}".`);
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new TypeError("Procedural pattern seed must be an unsigned 32-bit integer.");
     if (!Number.isInteger(maxAttemptsPerVariant) || maxAttemptsPerVariant < 1 || maxAttemptsPerVariant > 32) {
       throw new RangeError("maxAttemptsPerVariant must be an integer between 1 and 32.");
@@ -250,7 +270,8 @@ export default class ProceduralRoomPatternRegistry {
 
     const random = createRandom(seed);
     const candidates = [...this.patterns.values()]
-      .filter(pattern => (pattern.poolWeights[poolId] ?? 0) > 0 && supportsRoom(pattern, room))
+      .filter(pattern => (pattern.poolWeights[poolId] ?? 0) > 0 && supportsRoom(pattern, room) &&
+        (density === null || pattern.density === density))
       .map(pattern => ({ ...pattern, weight: pattern.poolWeights[poolId] }))
       .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -268,6 +289,8 @@ export default class ProceduralRoomPatternRegistry {
             poolId,
             variantId: `${variant.id}-attempt-${attempt + 1}`,
             seed,
+            density: pattern.density,
+            obstacleCount: generated.length,
             fallbackUsed: false,
             compositionType: "procedural",
             compositionId: pattern.id,
@@ -298,7 +321,8 @@ export function createDefaultProceduralRoomPatternRegistry() {
         name: "Scattered Pillars",
         description: "A small set of pillars with seeded positional variation.",
         poolWeights: { starter: 4, intermediate: 2, complex: 1 },
-        minimumSizeTier: "medium",
+        density: "light",
+        minimumSizeTier: "small",
         variants: [
           {
             id: "diagonal",
@@ -321,18 +345,42 @@ export function createDefaultProceduralRoomPatternRegistry() {
         metadata: { intent: "light-random-cover", source: "procedural-motif" },
       },
       {
+        id: "four_pillar_cross",
+        name: "Four Pillar Crossfire",
+        description: "Four pillars form broad firing lanes while leaving the center open.",
+        poolWeights: { starter: 2, intermediate: 2, complex: 1 },
+        density: "medium",
+        minimumSizeTier: "medium",
+        variants: [
+          {
+            id: "corner-cover",
+            weight: 1,
+            placements: [
+              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.30, y: 0.30, width: 0.072, height: 0.072, jitter: 0.008, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.70, y: 0.30, width: 0.072, height: 0.072, jitter: 0.008, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.30, y: 0.70, width: 0.072, height: 0.072, jitter: 0.008, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "pillar-se", definitionId: "stone_pillar", x: 0.70, y: 0.70, width: 0.072, height: 0.072, jitter: 0.008, obstaclePools: ["minimal", "mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "medium-four-way-cover", minimumObstacleCount: 4 },
+      },
+      {
         id: "staggered_barricades",
         name: "Procedural Staggered Barricades",
-        description: "Two barricades receive small seeded offsets and orientation changes.",
+        description: "Four barricades receive small seeded offsets and orientation changes.",
         poolWeights: { starter: 0, intermediate: 3, complex: 3 },
+        density: "medium",
         minimumSizeTier: "medium",
         variants: [
           {
             id: "rising",
             weight: 1,
             placements: [
-              { id: "barricade-a", definitionId: "wooden_barricade", x: 0.29, y: 0.36, width: 0.16, height: 0.042, rotation: -0.12, jitter: 0.018, obstaclePools: ["mixed", "dangerous"] },
-              { id: "barricade-b", definitionId: "wooden_barricade", x: 0.71, y: 0.64, width: 0.16, height: 0.042, rotation: -0.12, jitter: 0.018, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-nw", definitionId: "wooden_barricade", x: 0.26, y: 0.31, width: 0.13, height: 0.04, rotation: -0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-ne", definitionId: "wooden_barricade", x: 0.74, y: 0.31, width: 0.13, height: 0.04, rotation: 0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-sw", definitionId: "wooden_barricade", x: 0.26, y: 0.69, width: 0.13, height: 0.04, rotation: 0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-se", definitionId: "wooden_barricade", x: 0.74, y: 0.69, width: 0.13, height: 0.04, rotation: -0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
             ],
           },
           {
@@ -340,46 +388,79 @@ export function createDefaultProceduralRoomPatternRegistry() {
             weight: 1,
             mirrorX: true,
             placements: [
-              { id: "barricade-a", definitionId: "wooden_barricade", x: 0.29, y: 0.36, width: 0.16, height: 0.042, rotation: 0.12, jitter: 0.018, obstaclePools: ["mixed", "dangerous"] },
-              { id: "barricade-b", definitionId: "wooden_barricade", x: 0.71, y: 0.64, width: 0.16, height: 0.042, rotation: 0.12, jitter: 0.018, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-nw", definitionId: "wooden_barricade", x: 0.26, y: 0.31, width: 0.13, height: 0.04, rotation: 0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-ne", definitionId: "wooden_barricade", x: 0.74, y: 0.31, width: 0.13, height: 0.04, rotation: -0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-sw", definitionId: "wooden_barricade", x: 0.26, y: 0.69, width: 0.13, height: 0.04, rotation: -0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
+              { id: "barricade-se", definitionId: "wooden_barricade", x: 0.74, y: 0.69, width: 0.13, height: 0.04, rotation: 0.12, jitter: 0.012, obstaclePools: ["mixed", "dangerous"] },
             ],
           },
         ],
         metadata: { intent: "variable-cover", source: "procedural-motif" },
       },
       {
+        id: "six_pillar_lanes",
+        name: "Six Pillar Lanes",
+        description: "Six seeded pillar positions create several possible cover routes in a large room.",
+        poolWeights: { starter: 0, intermediate: 0.8, complex: 1 },
+        density: "medium",
+        minimumSizeTier: "large",
+        variants: [
+          {
+            id: "outer-lanes",
+            weight: 1,
+            placements: [
+              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.27, y: 0.27, width: 0.068, height: 0.068, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.73, y: 0.27, width: 0.068, height: 0.068, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-left", definitionId: "stone_pillar", x: 0.20, y: 0.40, width: 0.068, height: 0.068, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-right", definitionId: "stone_pillar", x: 0.80, y: 0.60, width: 0.068, height: 0.068, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.27, y: 0.73, width: 0.068, height: 0.068, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-se", definitionId: "stone_pillar", x: 0.73, y: 0.73, width: 0.068, height: 0.068, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "six-position-cover", minimumObstacleCount: 4 },
+      },
+      {
         id: "mixed_cover_field",
         name: "Mixed Cover Field",
-        description: "Pillars and short stone walls form a more involved late-game cover arrangement.",
-        poolWeights: { starter: 0, intermediate: 0, complex: 3 },
-        minimumSizeTier: "large",
+        description: "Four pillars and four short stone walls form a more involved late-game cover arrangement.",
+        poolWeights: { starter: 0, intermediate: 0.8, complex: 3 },
+        density: "dense",
+        minimumSizeTier: "medium",
         variants: [
           {
             id: "offset-field",
             weight: 1,
             placements: [
-              { id: "pillar-a", definitionId: "stone_pillar", x: 0.27, y: 0.31, width: 0.075, height: 0.075, jitter: 0.012, obstaclePools: ["dangerous"] },
-              { id: "pillar-b", definitionId: "stone_pillar", x: 0.73, y: 0.69, width: 0.075, height: 0.075, jitter: 0.012, obstaclePools: ["dangerous"] },
-              { id: "wall-a", definitionId: "stone_wall_segment", x: 0.70, y: 0.30, width: 0.17, height: 0.04, rotation: 0.28, jitter: 0.012, obstaclePools: ["dangerous"] },
-              { id: "wall-b", definitionId: "stone_wall_segment", x: 0.30, y: 0.70, width: 0.17, height: 0.04, rotation: -0.28, jitter: 0.012, obstaclePools: ["dangerous"] },
+              { id: "pillar-nw", definitionId: "stone_pillar", x: 0.30, y: 0.28, width: 0.065, height: 0.065, jitter: 0.008, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.70, y: 0.28, width: 0.065, height: 0.065, jitter: 0.008, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-sw", definitionId: "stone_pillar", x: 0.30, y: 0.72, width: 0.065, height: 0.065, jitter: 0.008, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-se", definitionId: "stone_pillar", x: 0.70, y: 0.72, width: 0.065, height: 0.065, jitter: 0.008, obstaclePools: ["mixed", "dangerous"] },
+              { id: "wall-nw", definitionId: "stone_wall_segment", x: 0.20, y: 0.38, width: 0.13, height: 0.035, rotation: 0.30, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "wall-ne", definitionId: "stone_wall_segment", x: 0.80, y: 0.38, width: 0.13, height: 0.035, rotation: -0.30, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "wall-sw", definitionId: "stone_wall_segment", x: 0.20, y: 0.62, width: 0.13, height: 0.035, rotation: -0.30, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
+              { id: "wall-se", definitionId: "stone_wall_segment", x: 0.80, y: 0.62, width: 0.13, height: 0.035, rotation: 0.30, jitter: 0.006, obstaclePools: ["mixed", "dangerous"] },
             ],
           },
         ],
-        metadata: { intent: "advanced-cover-and-lanes", source: "procedural-motif" },
+        metadata: { intent: "advanced-cover-and-lanes", source: "procedural-motif", minimumObstacleCount: 7 },
       },
       {
         id: "hazard_edges",
         name: "Hazardous Edges",
-        description: "Pit or spike patches are placed away from the center and entrance approach lanes.",
-        poolWeights: { starter: 0, intermediate: 0, complex: 2 },
+        description: "Four pit or spike patches are placed away from the center and entrance approach lanes.",
+        poolWeights: { starter: 0, intermediate: 0.5, complex: 2 },
+        density: "medium",
         minimumSizeTier: "medium",
         variants: [
           {
             id: "pit-pair",
             weight: 2,
             placements: [
-              { id: "pit-a", definitionId: "pit", x: 0.30, y: 0.34, width: 0.10, height: 0.10, jitter: 0.014, obstaclePools: ["dangerous"] },
-              { id: "pit-b", definitionId: "pit", x: 0.70, y: 0.66, width: 0.10, height: 0.10, jitter: 0.014, obstaclePools: ["dangerous"] },
+              { id: "pit-nw", definitionId: "pit", x: 0.30, y: 0.30, width: 0.085, height: 0.085, jitter: 0.008, obstaclePools: ["dangerous"] },
+              { id: "pit-ne", definitionId: "pit", x: 0.70, y: 0.30, width: 0.085, height: 0.085, jitter: 0.008, obstaclePools: ["dangerous"] },
+              { id: "pit-sw", definitionId: "pit", x: 0.30, y: 0.70, width: 0.085, height: 0.085, jitter: 0.008, obstaclePools: ["dangerous"] },
+              { id: "pit-se", definitionId: "pit", x: 0.70, y: 0.70, width: 0.085, height: 0.085, jitter: 0.008, obstaclePools: ["dangerous"] },
             ],
           },
           {
@@ -387,8 +468,10 @@ export function createDefaultProceduralRoomPatternRegistry() {
             weight: 1,
             mirrorX: true,
             placements: [
-              { id: "spikes-a", definitionId: "spike_trap", x: 0.30, y: 0.34, width: 0.095, height: 0.095, jitter: 0.014, obstaclePools: ["dangerous"] },
-              { id: "spikes-b", definitionId: "spike_trap", x: 0.70, y: 0.66, width: 0.095, height: 0.095, jitter: 0.014, obstaclePools: ["dangerous"] },
+              { id: "spikes-nw", definitionId: "spike_trap", x: 0.30, y: 0.30, width: 0.08, height: 0.08, jitter: 0.008, obstaclePools: ["dangerous"] },
+              { id: "spikes-ne", definitionId: "spike_trap", x: 0.70, y: 0.30, width: 0.08, height: 0.08, jitter: 0.008, obstaclePools: ["dangerous"] },
+              { id: "spikes-sw", definitionId: "spike_trap", x: 0.30, y: 0.70, width: 0.08, height: 0.08, jitter: 0.008, obstaclePools: ["dangerous"] },
+              { id: "spikes-se", definitionId: "spike_trap", x: 0.70, y: 0.70, width: 0.08, height: 0.08, jitter: 0.008, obstaclePools: ["dangerous"] },
             ],
           },
         ],
