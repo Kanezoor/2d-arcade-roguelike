@@ -168,12 +168,149 @@ function normalizePattern(input) {
   };
 }
 
+
+function normalizeCompositeComponent(input, compositeId, variantId, index) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError(`Composite "${compositeId}" variant "${variantId}" component ${index} must be an object.`);
+  }
+  assertId(input.patternId, `Composite "${compositeId}" component patternId`);
+  const region = input.region ?? { x: 0, y: 0, width: 1, height: 1 };
+  const scale = input.scale ?? { width: 1, height: 1 };
+  for (const [label, value] of [["region", region], ["scale", scale]]) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new TypeError(`Composite "${compositeId}" component ${label} must be an object.`);
+    }
+  }
+  for (const key of ["x", "y", "width", "height"]) {
+    if (!Number.isFinite(region[key])) {
+      throw new TypeError(`Composite "${compositeId}" component region.${key} must be finite.`);
+    }
+  }
+  for (const key of ["width", "height"]) {
+    if (!Number.isFinite(scale[key]) || scale[key] <= 0 || scale[key] > 2) {
+      throw new RangeError(`Composite "${compositeId}" component scale.${key} must be in (0, 2].`);
+    }
+  }
+  if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
+      region.x + region.width > 1 || region.y + region.height > 1) {
+    throw new RangeError(`Composite "${compositeId}" component region must fit inside normalized room bounds.`);
+  }
+  const rotationOffset = input.rotationOffset ?? 0;
+  if (!Number.isFinite(rotationOffset)) {
+    throw new TypeError(`Composite "${compositeId}" component rotationOffset must be finite.`);
+  }
+  const idPrefix = input.idPrefix ?? `${input.patternId}-${index + 1}`;
+  assertId(idPrefix, `Composite "${compositeId}" component idPrefix`);
+  return {
+    patternId: input.patternId,
+    idPrefix,
+    region: { x: region.x, y: region.y, width: region.width, height: region.height },
+    scale: { width: scale.width, height: scale.height },
+    rotationOffset,
+  };
+}
+
+function normalizeComposite(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("Multi-motif compositions must be objects.");
+  }
+  assertId(input.id, "Multi-motif composition id");
+  const poolWeights = input.poolWeights ?? {};
+  if (!poolWeights || typeof poolWeights !== "object" || Array.isArray(poolWeights)) {
+    throw new TypeError(`Multi-motif composition "${input.id}" poolWeights must be an object.`);
+  }
+  for (const [poolId, weight] of Object.entries(poolWeights)) {
+    assertId(poolId, `Multi-motif composition "${input.id}" pool id`);
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new TypeError(`Multi-motif composition "${input.id}" has an invalid weight for "${poolId}".`);
+    }
+  }
+  if (!Object.values(poolWeights).some(weight => weight > 0)) {
+    throw new RangeError(`Multi-motif composition "${input.id}" must have a positive pool weight.`);
+  }
+  const allowedRoomTypes = input.allowedRoomTypes ?? ["combat"];
+  const allowedTemplateIds = input.allowedTemplateIds ?? null;
+  for (const [label, values] of [["allowedRoomTypes", allowedRoomTypes], ["allowedTemplateIds", allowedTemplateIds]]) {
+    if (values !== null && (!Array.isArray(values) || values.some(value => typeof value !== "string" || !value.trim()))) {
+      throw new TypeError(`Multi-motif composition "${input.id}" ${label} must be null or an array of non-empty ids.`);
+    }
+  }
+  const minimumSizeTier = input.minimumSizeTier ?? "medium";
+  if (!["small", "medium", "large"].includes(minimumSizeTier)) {
+    throw new TypeError(`Multi-motif composition "${input.id}" has an invalid minimumSizeTier.`);
+  }
+  const minimumFootprint = input.minimumFootprint ?? { width: 1, height: 1 };
+  if (!Number.isInteger(minimumFootprint.width) || !Number.isInteger(minimumFootprint.height) ||
+      minimumFootprint.width < 1 || minimumFootprint.height < 1) {
+    throw new TypeError(`Multi-motif composition "${input.id}" minimumFootprint must contain positive integer dimensions.`);
+  }
+  if (!ROOM_DENSITIES.has(input.density) || !["medium", "dense"].includes(input.density)) {
+    throw new TypeError(`Multi-motif composition "${input.id}" must use medium or dense density.`);
+  }
+  if (!Array.isArray(input.variants) || input.variants.length === 0) {
+    throw new TypeError(`Multi-motif composition "${input.id}" must define at least one variant.`);
+  }
+  const variants = input.variants.map((variantInput, variantIndex) => {
+    const variantId = variantInput.id ?? `variant-${variantIndex + 1}`;
+    assertId(variantId, `Multi-motif composition "${input.id}" variant id`);
+    const weight = variantInput.weight ?? 1;
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new TypeError(`Multi-motif composition "${input.id}" variant "${variantId}" weight must be non-negative.`);
+    }
+    if (!Array.isArray(variantInput.components) || variantInput.components.length < 2) {
+      throw new TypeError(`Multi-motif composition "${input.id}" variant "${variantId}" requires at least two components.`);
+    }
+    const components = variantInput.components.map((component, index) => (
+      normalizeCompositeComponent(component, input.id, variantId, index)
+    ));
+    const prefixes = components.map(component => component.idPrefix);
+    if (new Set(prefixes).size !== prefixes.length) {
+      throw new Error(`Multi-motif composition "${input.id}" variant "${variantId}" has duplicate component id prefixes.`);
+    }
+    return { id: variantId, weight, components };
+  });
+  if (!variants.some(variant => variant.weight > 0)) {
+    throw new RangeError(`Multi-motif composition "${input.id}" must have a positive-weight variant.`);
+  }
+  return {
+    id: input.id,
+    name: String(input.name ?? input.id),
+    description: String(input.description ?? ""),
+    poolWeights: clone(poolWeights),
+    allowedRoomTypes: [...allowedRoomTypes],
+    allowedTemplateIds: allowedTemplateIds ? [...allowedTemplateIds] : null,
+    minimumSizeTier,
+    minimumFootprint: clone(minimumFootprint),
+    density: input.density,
+    variants,
+    metadata: clone(input.metadata ?? {}),
+  };
+}
+
 function supportsRoom(pattern, room) {
   if (pattern.allowedRoomTypes && !pattern.allowedRoomTypes.includes(room.type)) return false;
   if (pattern.allowedTemplateIds && !pattern.allowedTemplateIds.includes(room.templateId ?? room.shape)) return false;
   const sizeRank = { small: 0, medium: 1, large: 2 };
   if (sizeRank[room.sizeTier ?? "medium"] < sizeRank[pattern.minimumSizeTier]) return false;
   return room.footprint.width >= pattern.minimumFootprint.width && room.footprint.height >= pattern.minimumFootprint.height;
+}
+
+function transformComponentPlacements(placements, component) {
+  return placements.map(placement => ({
+    ...placement,
+    id: `${component.idPrefix}-${placement.id}`,
+    x: component.region.x + placement.x * component.region.width,
+    y: component.region.y + placement.y * component.region.height,
+    width: placement.width * component.scale.width,
+    height: placement.height * component.scale.height,
+    rotation: (placement.rotation ?? 0) + component.rotationOffset,
+    metadata: {
+      ...clone(placement.metadata ?? {}),
+      sourcePatternId: component.patternId,
+      sourcePlacementId: placement.id,
+      componentIdPrefix: component.idPrefix,
+    },
+  }));
 }
 
 function supportsObstaclePool(variant, obstaclePoolId) {
@@ -226,10 +363,13 @@ function buildAttempt(variant, random) {
  * variations, then the shared room-layout validator accepts or rejects them.
  */
 export default class ProceduralRoomPatternRegistry {
-  constructor({ patterns = [] } = {}) {
+  constructor({ patterns = [], compositions = [] } = {}) {
     if (!Array.isArray(patterns)) throw new TypeError("ProceduralRoomPatternRegistry patterns must be an array.");
+    if (!Array.isArray(compositions)) throw new TypeError("ProceduralRoomPatternRegistry compositions must be an array.");
     this.patterns = new Map();
+    this.compositions = new Map();
     for (const pattern of patterns) this.register(pattern);
+    for (const composition of compositions) this.registerComposition(composition);
   }
 
   register(input) {
@@ -244,11 +384,116 @@ export default class ProceduralRoomPatternRegistry {
     return pattern ? clone(pattern) : null;
   }
 
+  registerComposition(input) {
+    const composition = normalizeComposite(input);
+    if (this.compositions.has(composition.id) || this.patterns.has(composition.id)) {
+      throw new Error(`Duplicate procedural pattern or composition "${composition.id}".`);
+    }
+    for (const variant of composition.variants) {
+      for (const component of variant.components) {
+        if (!this.patterns.has(component.patternId)) {
+          throw new Error(`Multi-motif composition "${composition.id}" references unknown pattern "${component.patternId}".`);
+        }
+      }
+    }
+    this.compositions.set(composition.id, composition);
+    return this.getComposition(composition.id);
+  }
+
+  getComposition(id) {
+    const composition = this.compositions.get(id);
+    return composition ? clone(composition) : null;
+  }
+
   listPool(poolId) {
     return [...this.patterns.values()]
       .filter(pattern => (pattern.poolWeights[poolId] ?? 0) > 0)
       .sort((a, b) => a.id.localeCompare(b.id))
       .map(clone);
+  }
+
+  listCompositions(poolId) {
+    return [...this.compositions.values()]
+      .filter(composition => (composition.poolWeights[poolId] ?? 0) > 0)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(clone);
+  }
+
+  _generateComposite(composition, room, {
+    poolId, obstaclePoolId, seed, validationOptions, maxAttemptsPerVariant,
+  }, random) {
+    const sizeRank = { small: 0, medium: 1, large: 2 };
+    if (composition.allowedRoomTypes && !composition.allowedRoomTypes.includes(room.type)) return null;
+    if (composition.allowedTemplateIds && !composition.allowedTemplateIds.includes(room.templateId ?? room.shape)) return null;
+    if (sizeRank[room.sizeTier ?? "medium"] < sizeRank[composition.minimumSizeTier]) return null;
+    if (room.footprint.width < composition.minimumFootprint.width ||
+        room.footprint.height < composition.minimumFootprint.height) return null;
+
+    const variants = weightedOrder(composition.variants.filter(variant => variant.weight > 0), random);
+    for (const variant of variants) {
+      for (let attempt = 0; attempt < maxAttemptsPerVariant; attempt++) {
+        const placements = [];
+        const componentMotifs = [];
+        let compatible = true;
+
+        for (const component of variant.components) {
+          const sourcePattern = this.patterns.get(component.patternId);
+          if (!sourcePattern || (sourcePattern.poolWeights[poolId] ?? 0) <= 0 || !supportsRoom(sourcePattern, room)) {
+            compatible = false;
+            break;
+          }
+          const eligibleVariants = sourcePattern.variants.filter(sourceVariant => (
+            sourceVariant.weight > 0 && supportsObstaclePool(sourceVariant, obstaclePoolId)
+          ));
+          const sourceVariant = chooseWeighted(eligibleVariants, random);
+          if (!sourceVariant) {
+            compatible = false;
+            break;
+          }
+          const generated = buildAttempt(sourceVariant, random);
+          const transformed = transformComponentPlacements(generated, component);
+          placements.push(...transformed);
+          componentMotifs.push({
+            patternId: sourcePattern.id,
+            patternName: sourcePattern.name,
+            variantId: sourceVariant.id,
+            idPrefix: component.idPrefix,
+            placementIds: transformed.map(placement => placement.id),
+            region: clone(component.region),
+            scale: clone(component.scale),
+          });
+        }
+
+        if (!compatible || inferDensity(placements.length) !== composition.density) continue;
+        const report = validateRoomLayout(room, placements, validationOptions);
+        if (!report.valid) continue;
+
+        return {
+          version: 1,
+          layoutId: `procedural_composite_${composition.id}`,
+          poolId,
+          variantId: `${variant.id}-attempt-${attempt + 1}`,
+          seed,
+          density: composition.density,
+          obstacleCount: placements.length,
+          fallbackUsed: false,
+          compositionType: "procedural",
+          compositionMode: "multi-motif",
+          compositionId: composition.id,
+          componentMotifs,
+          placements: resolvePlacements(room, placements),
+          validationWarnings: clone(report.warnings),
+          metadata: {
+            ...clone(composition.metadata),
+            compositionName: composition.name,
+            compositionDescription: composition.description,
+            componentMotifIds: componentMotifs.map(component => component.patternId),
+            generationAttempt: attempt + 1,
+          },
+        };
+      }
+    }
+    return null;
   }
 
   generateForRoom(room, {
@@ -269,13 +514,31 @@ export default class ProceduralRoomPatternRegistry {
     }
 
     const random = createRandom(seed);
-    const candidates = [...this.patterns.values()]
+    const patternCandidates = [...this.patterns.values()]
       .filter(pattern => (pattern.poolWeights[poolId] ?? 0) > 0 && supportsRoom(pattern, room) &&
         (density === null || pattern.density === density))
-      .map(pattern => ({ ...pattern, weight: pattern.poolWeights[poolId] }))
-      .sort((a, b) => a.id.localeCompare(b.id));
+      .map(pattern => ({ kind: "pattern", definition: pattern, weight: pattern.poolWeights[poolId] }));
+    const compositeCandidates = [...this.compositions.values()]
+      .filter(composition => (composition.poolWeights[poolId] ?? 0) > 0 &&
+        (density === null || composition.density === density))
+      .map(composition => ({ kind: "composite", definition: composition, weight: composition.poolWeights[poolId] }));
+    const candidates = [...patternCandidates, ...compositeCandidates]
+      .sort((a, b) => a.definition.id.localeCompare(b.definition.id));
 
-    for (const pattern of weightedOrder(candidates, random)) {
+    for (const candidate of weightedOrder(candidates, random)) {
+      if (candidate.kind === "composite") {
+        const assignment = this._generateComposite(candidate.definition, room, {
+          poolId,
+          obstaclePoolId,
+          seed,
+          validationOptions,
+          maxAttemptsPerVariant,
+        }, random);
+        if (assignment) return { ...assignment, poolId };
+        continue;
+      }
+
+      const pattern = candidate.definition;
       const variants = weightedOrder(pattern.variants
         .filter(variant => variant.weight > 0 && supportsObstaclePool(variant, obstaclePoolId)), random);
       for (const variant of variants) {
@@ -293,6 +556,7 @@ export default class ProceduralRoomPatternRegistry {
             obstacleCount: generated.length,
             fallbackUsed: false,
             compositionType: "procedural",
+            compositionMode: "single-motif",
             compositionId: pattern.id,
             placements: resolvePlacements(room, generated),
             validationWarnings: clone(report.warnings),
@@ -309,7 +573,15 @@ export default class ProceduralRoomPatternRegistry {
   }
 
   toJSON() {
+    // Preserve the original pattern-array serialization contract.
     return [...this.patterns.values()].map(clone);
+  }
+
+  toDefinitionJSON() {
+    return {
+      patterns: [...this.patterns.values()].map(clone),
+      compositions: [...this.compositions.values()].map(clone),
+    };
   }
 }
 
@@ -476,6 +748,169 @@ export function createDefaultProceduralRoomPatternRegistry() {
           },
         ],
         metadata: { intent: "environmental-hazard", source: "procedural-motif" },
+      },
+    ],
+    compositions: [
+      {
+        id: "pillar_barricade_skirmish",
+        name: "Pillar and Barricade Skirmish",
+        description: "Combines a small pillar motif with a separate staggered barricade motif.",
+        poolWeights: { starter: 0, intermediate: 5, complex: 4 },
+        density: "medium",
+        minimumSizeTier: "medium",
+        allowedTemplateIds: ["square", "rectangle"],
+        variants: [
+          {
+            id: "pillars-left-barricades-right",
+            weight: 2,
+            components: [
+              {
+                patternId: "pillar_scatter",
+                idPrefix: "pillar-group",
+                region: { x: 0.04, y: 0.10, width: 0.44, height: 0.80 },
+              },
+              {
+                patternId: "staggered_barricades",
+                idPrefix: "barricade-group",
+                region: { x: 0.52, y: 0.10, width: 0.44, height: 0.80 },
+              },
+            ],
+          },
+          {
+            id: "barricades-left-pillars-right",
+            weight: 1,
+            components: [
+              {
+                patternId: "staggered_barricades",
+                idPrefix: "barricade-group",
+                region: { x: 0.04, y: 0.10, width: 0.44, height: 0.80 },
+              },
+              {
+                patternId: "pillar_scatter",
+                idPrefix: "pillar-group",
+                region: { x: 0.52, y: 0.10, width: 0.44, height: 0.80 },
+              },
+            ],
+          },
+        ],
+        metadata: { intent: "medium-mixed-cover", source: "composite-pattern", designVersion: 1 },
+      },
+      {
+        id: "pillar_barricade_crossfire",
+        name: "Pillar and Barricade Crossfire",
+        description: "Combines two pillar lanes with a separate set of staggered wooden barricades.",
+        poolWeights: { starter: 0, intermediate: 5, complex: 6 },
+        density: "dense",
+        minimumSizeTier: "medium",
+        allowedTemplateIds: ["square", "rectangle"],
+        variants: [
+          {
+            id: "pillars-left-barricades-right",
+            weight: 2,
+            components: [
+              {
+                patternId: "four_pillar_cross",
+                idPrefix: "pillar-group",
+                region: { x: 0.04, y: 0.10, width: 0.44, height: 0.80 },
+              },
+              {
+                patternId: "staggered_barricades",
+                idPrefix: "barricade-group",
+                region: { x: 0.52, y: 0.10, width: 0.44, height: 0.80 },
+              },
+            ],
+          },
+          {
+            id: "barricades-left-pillars-right",
+            weight: 1,
+            components: [
+              {
+                patternId: "staggered_barricades",
+                idPrefix: "barricade-group",
+                region: { x: 0.04, y: 0.10, width: 0.44, height: 0.80 },
+              },
+              {
+                patternId: "four_pillar_cross",
+                idPrefix: "pillar-group",
+                region: { x: 0.52, y: 0.10, width: 0.44, height: 0.80 },
+              },
+            ],
+          },
+        ],
+        metadata: { intent: "multi-motif-cover", source: "composite-pattern", designVersion: 1 },
+      },
+      {
+        id: "pillar_hazard_crossfire",
+        name: "Pillars and Hazard Fields",
+        description: "Pairs a pillar formation with a separated set of floor hazards.",
+        poolWeights: { starter: 0, intermediate: 0, complex: 4 },
+        density: "dense",
+        minimumSizeTier: "medium",
+        allowedTemplateIds: ["square", "rectangle"],
+        variants: [
+          {
+            id: "cover-left-hazards-right",
+            weight: 1,
+            components: [
+              {
+                patternId: "four_pillar_cross",
+                idPrefix: "pillar-group",
+                region: { x: 0.04, y: 0.10, width: 0.44, height: 0.80 },
+              },
+              {
+                patternId: "hazard_edges",
+                idPrefix: "hazard-group",
+                region: { x: 0.52, y: 0.10, width: 0.44, height: 0.80 },
+              },
+            ],
+          },
+          {
+            id: "hazards-left-cover-right",
+            weight: 1,
+            components: [
+              {
+                patternId: "hazard_edges",
+                idPrefix: "hazard-group",
+                region: { x: 0.04, y: 0.10, width: 0.44, height: 0.80 },
+              },
+              {
+                patternId: "four_pillar_cross",
+                idPrefix: "pillar-group",
+                region: { x: 0.52, y: 0.10, width: 0.44, height: 0.80 },
+              },
+            ],
+          },
+        ],
+        metadata: { intent: "mixed-cover-and-hazards", source: "composite-pattern", designVersion: 1 },
+      },
+      {
+        id: "large_pillar_barricade_field",
+        name: "Large Pillar and Barricade Field",
+        description: "Combines six pillar positions with four compact barricades in a large room.",
+        poolWeights: { starter: 0, intermediate: 0, complex: 3 },
+        density: "dense",
+        minimumSizeTier: "large",
+        allowedTemplateIds: ["square", "rectangle"],
+        variants: [
+          {
+            id: "outer-pillars-inner-barricades",
+            weight: 1,
+            components: [
+              {
+                patternId: "six_pillar_lanes",
+                idPrefix: "pillar-group",
+                region: { x: 0, y: 0, width: 1, height: 1 },
+              },
+              {
+                patternId: "staggered_barricades",
+                idPrefix: "barricade-group",
+                region: { x: 0.40, y: 0.16, width: 0.20, height: 0.68 },
+                scale: { width: 0.58, height: 0.80 },
+              },
+            ],
+          },
+        ],
+        metadata: { intent: "large-ten-object-cover-field", source: "composite-pattern", designVersion: 1 },
       },
     ],
   });

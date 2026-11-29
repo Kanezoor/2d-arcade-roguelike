@@ -206,6 +206,26 @@ export default class RoomDefinition {
     if (input.compositionId !== undefined && (typeof input.compositionId !== "string" || !input.compositionId.trim())) {
       throw new TypeError(`Room "${this.id}" roomLayout.compositionId must be a non-empty string when provided.`);
     }
+    if (input.compositionMode !== undefined && !["single-motif", "multi-motif"].includes(input.compositionMode)) {
+      throw new TypeError(`Room "${this.id}" roomLayout.compositionMode is unsupported.`);
+    }
+    if (input.componentMotifs !== undefined) {
+      if (!Array.isArray(input.componentMotifs) || input.componentMotifs.length < 2) {
+        throw new TypeError(`Room "${this.id}" roomLayout.componentMotifs must contain at least two components.`);
+      }
+      for (const component of input.componentMotifs) {
+        if (!component || typeof component !== "object" ||
+            typeof component.patternId !== "string" || !component.patternId.trim() ||
+            typeof component.idPrefix !== "string" || !component.idPrefix.trim() ||
+            !Array.isArray(component.placementIds) || component.placementIds.length === 0 ||
+            component.placementIds.some(id => typeof id !== "string" || !id.trim())) {
+          throw new TypeError(`Room "${this.id}" roomLayout.componentMotifs entries require patternId, idPrefix and placementIds.`);
+        }
+      }
+    }
+    if (input.compositionMode === "multi-motif" && (!Array.isArray(input.componentMotifs) || input.componentMotifs.length < 2)) {
+      throw new TypeError(`Room "${this.id}" multi-motif composition requires at least two component motifs.`);
+    }
     if (input.density !== undefined && !["open", "light", "medium", "dense"].includes(input.density)) {
       throw new TypeError(`Room "${this.id}" roomLayout.density is unsupported.`);
     }
@@ -251,6 +271,14 @@ export default class RoomDefinition {
       const actualDensity = count === 0 ? "open" : count <= 3 ? "light" : count <= 6 ? "medium" : "dense";
       if (input.density !== actualDensity) {
         throw new Error(`Room "${this.id}" roomLayout.density must match its ${count} placements (${actualDensity}).`);
+      }
+    }
+    if (input.compositionMode === "multi-motif") {
+      const componentPlacementIds = input.componentMotifs.flatMap(component => component.placementIds);
+      if (componentPlacementIds.length !== input.placements.length ||
+          new Set(componentPlacementIds).size !== componentPlacementIds.length ||
+          componentPlacementIds.some(id => !placementIds.has(id))) {
+        throw new Error(`Room "${this.id}" multi-motif component placement references must cover every placement exactly once.`);
       }
     }
     this.roomLayout = cloneSerializable(input);
