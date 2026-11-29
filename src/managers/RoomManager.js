@@ -27,6 +27,7 @@ import RoomEnvironmentRuntime from "../world/RoomEnvironmentRuntime.js";
 import { createDefaultEnvironmentalObjectRegistry } from "../world/EnvironmentalObjectRegistry.js";
 import { createDefaultRoomSpawnProfileRegistry } from "../world/RoomSpawnProfileRegistry.js";
 import { createDefaultEnemyEncounterPlanner } from "../world/EnemyEncounterPlanner.js";
+import { resolveRoomPlayerSpawnPosition } from "../world/RoomPlayerSpawnResolver.js";
 
 export default class RoomManager {
   constructor(scene) {
@@ -220,22 +221,36 @@ export default class RoomManager {
     this.scene.cameras.main.setBackgroundColor(room.outsideBackground ?? 0x171923);
     this.createRoomFloor();
     this.createRoomBoundary();
+    // Build the environment before resolving a no-doorway spawn so the player
+    // cannot begin inside a pillar, barricade, wall or damaging floor hazard.
+    this.createRoomEnvironment(room, roomState);
 
+    let playerSpawn;
     if (entryDirection) {
-      const entryPosition = entryPort
+      playerSpawn = entryPort
         ? getRoomInteriorEntrySpawnPosition(room, entryPort)
         : getRoomEntryPosition(room, entryDirection);
-
-      this.scene.player.sprite.setPosition(
-        entryPosition.x,
-        entryPosition.y
-      );
-      this.scene.player.sprite.setVelocity(0, 0);
+    } else {
+      // A room may be wider/taller than the old 800x800 prototype, or use a
+      // centred shape (circle/square) inside a larger rectangular footprint.
+      // Never retain Player's constructor coordinates as an implicit spawn.
+      playerSpawn = resolveRoomPlayerSpawnPosition(room, {
+        environment: this.roomEnvironment,
+      });
+      if (!playerSpawn) {
+        console.error(`Cannot find a safe initial player spawn position in room "${room.id}".`);
+        this.clearRoomEnvironment();
+        return false;
+      }
     }
 
+    this.scene.player.sprite.setPosition(playerSpawn.x, playerSpawn.y);
+    this.scene.player.sprite.setVelocity(0, 0);
+
+    // Configure after positioning so follow-camera rooms begin centred on the
+    // resolved player location rather than the constructor's placeholder point.
     this.configureRoomCamera(room);
     this.createExitDoors();
-    this.createRoomEnvironment(room, roomState);
 
     if (this.isBossRoom) {
       this.startBossRoom();

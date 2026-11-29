@@ -209,6 +209,18 @@ export default class RoomEnvironmentRuntime {
     });
   }
 
+  /** True when a player-sized actor can spawn without overlapping solid cover or a damaging player hazard. */
+  isSafeSpawnPosition(x, y, padding = 18) {
+    if (!this.isPositionClear(x, y, padding)) return false;
+    const point = { x, y };
+    return !this.objects.some(instance => {
+      if (instance.gameObject?.active === false || instance.isDestroyed) return false;
+      const hazard = instance.runtimeData.hazard;
+      if (!hazard || hazard.damage <= 0 || !hazard.affects.includes("player")) return false;
+      return pointOverlapsEnvironmentalObject(point, padding, instance);
+    });
+  }
+
   findCoverPosition(enemyPosition, playerPosition, { enemyRadius = 18, clearance = 16 } = {}) {
     if (!enemyPosition || !playerPosition) return null;
     const candidates = [];
