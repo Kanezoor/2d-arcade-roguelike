@@ -12,6 +12,7 @@ import { ITEM_DEFINITIONS } from "./inventory/ItemDefinitions.js";
 import WorldItem from "./items/WorldItem.js";
 import WorldItemPickupSystem from "./systems/WorldItemPickupSystem.js";
 import WorldWeapon from "./items/WorldWeapon.js";
+import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -284,11 +285,11 @@ export class GameScene extends Phaser.Scene {
 
     // Static environmental cover blocks both player and enemy projectiles.
     if (objectA.projectile && objectB.environmentalObject?.blocksProjectiles) {
-      this.handleProjectileEnvironmentalCollision(objectA);
+      this.handleProjectileEnvironmentalCollision(objectA, objectB);
       return;
     }
     if (objectB.projectile && objectA.environmentalObject?.blocksProjectiles) {
-      this.handleProjectileEnvironmentalCollision(objectB);
+      this.handleProjectileEnvironmentalCollision(objectB, objectA);
       return;
     }
 
@@ -409,8 +410,20 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  handleProjectileEnvironmentalCollision(projectileSprite) {
+  handleProjectileEnvironmentalCollision(projectileSprite, obstacleSprite = null) {
     if (!projectileSprite || projectileSprite.active === false) return;
+    const projectile = projectileSprite.projectile;
+    if (projectileSprite.team === "player" && obstacleSprite?.environmentalObject?.destructible) {
+      this.roomManager?.damageEnvironmentalObject(obstacleSprite, {
+        source: projectile ?? projectileSprite,
+        target: obstacleSprite,
+        baseDamage: projectile?.getImpactDamage?.() ?? projectileSprite.damage ?? 0,
+        type: projectile?.damageType ?? projectileSprite.damageType ?? DamageType.KINETIC,
+        hitX: projectileSprite.x,
+        hitY: projectileSprite.y,
+      });
+    }
+    // A shot is still consumed by its impact, even when it damages but does not destroy cover.
     projectileSprite.destroy();
   }
 
@@ -458,10 +471,13 @@ export class GameScene extends Phaser.Scene {
     const isCharging =
       enemy.behavior === 'charger' &&
       enemy.state === 'charge';
+    const isSkirmisherLunging =
+      enemy.behavior === "skirmisher" &&
+      enemy.skirmisherAI?.phase === "lunge";
 
     if (
-      isCharging &&
-      enemy.hasHitPlayerThisCharge
+      (isCharging && enemy.hasHitPlayerThisCharge) ||
+      (isSkirmisherLunging && enemy.skirmisherAI?.hasHitPlayerThisLunge)
     ) {
       return;
     }
@@ -506,6 +522,10 @@ export class GameScene extends Phaser.Scene {
       this.matter.world.pause();
       showGameOverScreen(this);
       return;
+    }
+
+    if (isSkirmisherLunging && !playerDied) {
+      interruptSkirmisherLunge(enemy, this);
     }
 
     if (

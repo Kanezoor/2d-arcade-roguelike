@@ -44,6 +44,27 @@ export default class Enemy {
     this.lastBurst = 0;
     
     this.behavior = config.behavior ?? 'chase';
+    const skirmisherConfig = config.skirmisherTactics && typeof config.skirmisherTactics === "object"
+      ? config.skirmisherTactics
+      : {};
+    this.skirmisherConfig = {
+      preferredDistance: skirmisherConfig.preferredDistance ?? 178,
+      distanceBand: skirmisherConfig.distanceBand ?? 42,
+      orbitSpeedMultiplier: skirmisherConfig.orbitSpeedMultiplier ?? 0.92,
+      radialSpeedMultiplier: skirmisherConfig.radialSpeedMultiplier ?? 0.72,
+      directionChangeMs: skirmisherConfig.directionChangeMs ?? 1850,
+      stuckThresholdMs: skirmisherConfig.stuckThresholdMs ?? 480,
+      lungeMinDistance: skirmisherConfig.lungeMinDistance ?? 105,
+      lungeMaxDistance: skirmisherConfig.lungeMaxDistance ?? 235,
+      lungeCooldownMs: skirmisherConfig.lungeCooldownMs ?? 2500,
+      initialLungeDelayMs: skirmisherConfig.initialLungeDelayMs ?? 1100,
+      windupMs: skirmisherConfig.windupMs ?? 360,
+      lungeDurationMs: skirmisherConfig.lungeDurationMs ?? 260,
+      lungeSpeed: skirmisherConfig.lungeSpeed ?? 7.8,
+      recoveryMs: skirmisherConfig.recoveryMs ?? 650,
+      enemyRadius: skirmisherConfig.enemyRadius ?? 16,
+    };
+    this.skirmisherAI = null;
     const coverConfig = config.coverTactics && typeof config.coverTactics === "object"
       ? config.coverTactics
       : {};

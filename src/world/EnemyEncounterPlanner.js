@@ -23,6 +23,7 @@ function chooseWeighted(entries, random) {
 const DEFAULT_ARCHETYPES = Object.freeze({
   blue: { role: "melee", tier: 1, cost: 2 },
   ranged: { role: "ranged", tier: 1, cost: 3 },
+  skirmisher: { role: "melee", tier: 2, cost: 3 },
   brute: { role: "heavy", tier: 2, cost: 4 },
   charger: { role: "charger", tier: 2, cost: 4 },
 });
@@ -33,16 +34,18 @@ const DEFAULT_POOLS = Object.freeze({
     { type: "ranged", weight: 18 },
   ],
   expanded: [
-    { type: "blue", weight: 40 },
-    { type: "ranged", weight: 25 },
-    { type: "brute", weight: 20 },
-    { type: "charger", weight: 15 },
+    { type: "blue", weight: 35 },
+    { type: "ranged", weight: 24 },
+    { type: "skirmisher", weight: 13 },
+    { type: "brute", weight: 16 },
+    { type: "charger", weight: 12 },
   ],
   advanced: [
-    { type: "blue", weight: 25 },
-    { type: "ranged", weight: 25 },
-    { type: "brute", weight: 22 },
-    { type: "charger", weight: 28 },
+    { type: "blue", weight: 20 },
+    { type: "ranged", weight: 22 },
+    { type: "skirmisher", weight: 18 },
+    { type: "brute", weight: 20 },
+    { type: "charger", weight: 20 },
   ],
 });
 

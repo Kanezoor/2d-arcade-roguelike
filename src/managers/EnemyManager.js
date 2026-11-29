@@ -4,6 +4,7 @@ import DamageContext from "../combat/DamageContext.js";
 import DamageType from "../combat/DamageType.js";
 import { isPointInsideRoom } from "../world/RoomGeometry.js";
 import { updateCoverCombatAI } from "../ai/CoverCombatAI.js";
+import { updateSkirmisherAI } from "../ai/SkirmisherAI.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
   const environment = scene.roomManager?.roomEnvironment;
@@ -78,11 +79,14 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
   const isBrute = enemyType === 'brute';
   const isRanged = enemyType === 'ranged';
   const isCharger = enemyType === 'charger';
+  const isSkirmisher = enemyType === 'skirmisher';
 
   let key;
 
   if (isRanged) {
     key = 'rangedEnemy'
+  } else if (isSkirmisher) {
+    key = 'skirmisherEnemy'
   } else if (isCharger) {
     key = 'chargerEnemy'
   } else if (isBrute) {
@@ -108,7 +112,34 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
 
   let config;
 
-  if(isRanged) {
+  if (isSkirmisher) {
+    config = {
+      health: 4,
+      speed: 3.25,
+      damage: 8,
+      score: 24,
+      color: 0x20c6b8,
+      knockbackResistance: 0.28,
+      behavior: "skirmisher",
+      skirmisherTactics: {
+        preferredDistance: 178,
+        distanceBand: 42,
+        orbitSpeedMultiplier: 0.92,
+        directionChangeMs: 1850,
+        lungeMinDistance: 105,
+        lungeMaxDistance: 235,
+        lungeCooldownMs: 2500,
+        windupMs: 360,
+        lungeDurationMs: 260,
+        lungeSpeed: 7.8,
+        recoveryMs: 650,
+      },
+      xp: 28,
+      hitReactionDistance: 18,
+      hitPushDuration: 65,
+      hitStunDuration: 100,
+    };
+  } else if(isRanged) {
     config = {
       health: 2,
       speed: 4,
@@ -203,6 +234,10 @@ export function updateEnemies(scene) {
 
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;
+
+    if (enemy.behavior === "skirmisher" && updateSkirmisherAI(enemy, scene)) {
+      return;
+    }
 
     // Only explicitly configured ranged archetypes use cover. If no suitable
     // cover exists, the helper returns false and the legacy AI remains active.

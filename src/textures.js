@@ -16,6 +16,15 @@ export function createTextures(scene) {
   g.generateTexture("blueEnemy", 25, 25);
   g.clear();
 
+  // A distinct cyan diamond for the fast skirmisher archetype.
+  g.fillStyle(0x20c6b8, 1);
+  g.fillTriangle(13, 0, 26, 13, 13, 26);
+  g.fillTriangle(13, 26, 0, 13, 13, 0);
+  g.fillStyle(0xe4fffb, 1);
+  g.fillCircle(13, 13, 3);
+  g.generateTexture("skirmisherEnemy", 26, 26);
+  g.clear();
+
   g.fillStyle(0x800080, 1);
   g.fillRect(0, 0, 45, 45);
   g.generateTexture("purpleBrute", 45, 45);
