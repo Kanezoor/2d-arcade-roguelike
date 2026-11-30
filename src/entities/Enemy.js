@@ -44,6 +44,25 @@ export default class Enemy {
     this.lastBurst = 0;
     
     this.behavior = config.behavior ?? 'chase';
+    this.damageTakenMultiplier = 1;
+    this.protectedByGuardianId = null;
+    const guardianConfig = config.guardianTactics && typeof config.guardianTactics === "object"
+      ? config.guardianTactics
+      : {};
+    this.guardianConfig = {
+      protectionRadius: guardianConfig.protectionRadius ?? 188,
+      protectedDamageMultiplier: guardianConfig.protectedDamageMultiplier ?? 0.65,
+      allySearchRadius: guardianConfig.allySearchRadius ?? 315,
+      guardOffset: guardianConfig.guardOffset ?? 72,
+      guardMoveSpeedMultiplier: guardianConfig.guardMoveSpeedMultiplier ?? 0.92,
+      soloPreferredDistance: guardianConfig.soloPreferredDistance ?? 158,
+      soloDistanceBand: guardianConfig.soloDistanceBand ?? 34,
+      arrivalDistance: guardianConfig.arrivalDistance ?? 13,
+      routeSampleSpacing: guardianConfig.routeSampleSpacing ?? 24,
+      roomPadding: guardianConfig.roomPadding ?? 30,
+    };
+    this.guardianAI = null;
+    this.guardianAuraVisual = null;
     const skirmisherConfig = config.skirmisherTactics && typeof config.skirmisherTactics === "object"
       ? config.skirmisherTactics
       : {};
@@ -342,7 +361,11 @@ export default class Enemy {
       return false;
     }
 
-    this.health -= context.baseDamage;
+    const protectionMultiplier = Number.isFinite(this.damageTakenMultiplier)
+      ? Math.max(0, Math.min(1, this.damageTakenMultiplier))
+      : 1;
+    const effectiveDamage = Math.max(0, context.baseDamage * protectionMultiplier);
+    this.health -= effectiveDamage;
 
     createParticles(
       this.scene,
@@ -398,6 +421,8 @@ export default class Enemy {
         const roomState = roomManager?.floor?.getRoomState?.(roomManager.currentRoomId);
         roomState?.recordDefeatedEnemy?.(this.id);
       }
+      this.guardianAuraVisual?.destroy?.();
+      this.guardianAuraVisual = null;
       this.sprite.destroy();
 
       this.scene.score = (this.scene.score ?? 0) + this.score;

@@ -34,6 +34,17 @@ function pointBlockedByPlacement(point, placement, definition, playerRadius) {
     const radius = Math.min(placement.width, placement.height) / 2;
     return distance(point, placement) < radius + playerRadius;
   }
+  if (collision.shape === "ellipse") {
+    const rotation = Number.isFinite(placement.rotation) ? placement.rotation : 0;
+    const dx = point.x - placement.x;
+    const dy = point.y - placement.y;
+    const localX = dx * Math.cos(rotation) + dy * Math.sin(rotation);
+    const localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
+    const radiusX = placement.width / 2 + playerRadius;
+    const radiusY = placement.height / 2 + playerRadius;
+    return (localX / Math.max(1e-8, radiusX)) ** 2 +
+      (localY / Math.max(1e-8, radiusY)) ** 2 < 1;
+  }
   return pointToRotatedRectangleDistance(point, placement, playerRadius) < 0;
 }
 
@@ -244,9 +255,22 @@ function findAccessibleCover(grid, radius, reachableComponentId = null) {
       const column = index % grid.columns;
       const row = Math.floor(index / grid.columns);
       const point = { x: (column + 0.5) * grid.stepX, y: (row + 0.5) * grid.stepY };
-      const gap = collision.shape === "circle"
-        ? distance(point, placement) - Math.min(placement.width, placement.height) / 2
-        : pointToRotatedRectangleDistance(point, placement, 0);
+      let gap;
+      if (collision.shape === "circle") {
+        gap = distance(point, placement) - Math.min(placement.width, placement.height) / 2;
+      } else if (collision.shape === "ellipse") {
+        const rotation = Number.isFinite(placement.rotation) ? placement.rotation : 0;
+        const dx = point.x - placement.x;
+        const dy = point.y - placement.y;
+        const localX = dx * Math.cos(rotation) + dy * Math.sin(rotation);
+        const localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
+        const radiusX = Math.max(1e-8, placement.width / 2);
+        const radiusY = Math.max(1e-8, placement.height / 2);
+        const normalizedRadius = Math.sqrt((localX / radiusX) ** 2 + (localY / radiusY) ** 2);
+        gap = (normalizedRadius - 1) * Math.min(radiusX, radiusY);
+      } else {
+        gap = pointToRotatedRectangleDistance(point, placement, 0);
+      }
       if (gap >= -1 && gap <= radius + Math.max(grid.stepX, grid.stepY) * 1.8) accessible = true;
     }
     if (accessible) accessibleIds.add(placement.id);

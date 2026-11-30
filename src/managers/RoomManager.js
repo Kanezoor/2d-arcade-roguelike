@@ -197,6 +197,12 @@ export default class RoomManager {
     this.clearRoomWalls();
     this.clearRoomFloor();
     this.clearRewards();
+    // Guardian protection rings are plain Phaser display objects rather than
+    // members of the enemy physics group; explicitly dispose them on room exit.
+    for (const enemySprite of this.scene.enemies?.getChildren?.() ?? []) {
+      enemySprite.enemy?.guardianAuraVisual?.destroy?.();
+      if (enemySprite.enemy) enemySprite.enemy.guardianAuraVisual = null;
+    }
     this.scene.enemies?.clear(true, true);
     this.scene.projectiles?.clear(true, true);
 

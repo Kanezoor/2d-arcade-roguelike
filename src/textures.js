@@ -35,6 +35,18 @@ export function createTextures(scene) {
   g.generateTexture("summonerEnemy", 32, 32);
   g.clear();
 
+  // Blue shield-shaped Guardian built from primitives supported by the
+  // current Phaser 3.60 texture bootstrap.
+  g.fillStyle(0x286b98, 1);
+  g.fillRect(5, 7, 22, 18);
+  g.fillTriangle(5, 7, 16, 0, 27, 7);
+  g.fillTriangle(5, 24, 16, 32, 27, 24);
+  g.fillStyle(0x9fe5ff, 1);
+  g.fillRect(14, 8, 4, 15);
+  g.fillTriangle(9, 14, 16, 7, 23, 14);
+  g.generateTexture("guardianEnemy", 32, 32);
+  g.clear();
+
   g.fillStyle(0x800080, 1);
   g.fillRect(0, 0, 45, 45);
   g.generateTexture("purpleBrute", 45, 45);

@@ -121,6 +121,21 @@ export default class RoomEnvironmentRuntime {
           type: "circle",
           radius: Math.min(width, height) / 2,
         };
+      } else if (collision.shape === "ellipse") {
+        // Matter.js does not expose a native ellipse body. Approximate the
+        // visible ellipse with a convex 32-vertex polygon so the entire oval
+        // blocks movement/projectiles instead of only its inscribed circle.
+        const sides = 32;
+        bodyOptions.shape = {
+          type: "fromVerts",
+          verts: Array.from({ length: sides }, (_, index) => {
+            const angle = (Math.PI * 2 * index) / sides;
+            return {
+              x: Math.cos(angle) * width / 2,
+              y: Math.sin(angle) * height / 2,
+            };
+          }),
+        };
       }
       this.scene.matter.add.gameObject(gameObject, bodyOptions);
       // Match the visual and Matter body after attachment (same rule as room walls).

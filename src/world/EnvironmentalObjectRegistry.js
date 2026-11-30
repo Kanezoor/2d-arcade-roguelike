@@ -4,7 +4,7 @@ function clone(value) {
 
 const COLLISION_MODES = new Set(["solid", "sensor", "none"]);
 const VISUAL_SHAPES = new Set(["rectangle", "ellipse"]);
-const PHYSICS_SHAPES = new Set(["rectangle", "circle"]);
+const PHYSICS_SHAPES = new Set(["rectangle", "circle", "ellipse"]);
 
 function normalizeDestructible(input, objectId) {
   if (input == null) return null;
@@ -223,7 +223,7 @@ export function createDefaultEnvironmentalObjectRegistry() {
         category: "cover",
         description: "A solid stone column that blocks movement and projectiles.",
         visual: { shape: "ellipse", fillColor: 0x777f8b, strokeColor: 0x343b45, strokeWidth: 7, depth: -1 },
-        collision: { mode: "solid", shape: "circle", blocksMovement: true, blocksProjectiles: true },
+        collision: { mode: "solid", shape: "ellipse", blocksMovement: true, blocksProjectiles: true },
         destructible: {
           maxHealth: 18,
           damageMultipliers: { kinetic: 1, laser: 0.25 },

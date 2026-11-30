@@ -73,6 +73,13 @@ export function segmentIntersectsEnvironmentalObject(start, end, instance) {
 
   const localStart = rotatePointToLocal(start, geometry.center, geometry.rotation);
   const localEnd = rotatePointToLocal(end, geometry.center, geometry.rotation);
+  if (geometry.shape === "ellipse") {
+    const radiusX = Math.max(EPSILON, geometry.width / 2);
+    const radiusY = Math.max(EPSILON, geometry.height / 2);
+    const normalizedStart = { x: localStart.x / radiusX, y: localStart.y / radiusY };
+    const normalizedEnd = { x: localEnd.x / radiusX, y: localEnd.y / radiusY };
+    return distancePointToSegment({ x: 0, y: 0 }, normalizedStart, normalizedEnd) <= 1;
+  }
   return segmentIntersectsAabb(localStart, localEnd, geometry.width / 2, geometry.height / 2);
 }
 
@@ -87,6 +94,13 @@ export function pointOverlapsEnvironmentalObject(point, padding, instance) {
   }
 
   const local = rotatePointToLocal(point, geometry.center, geometry.rotation);
+  if (geometry.shape === "ellipse") {
+    const radiusX = geometry.width / 2 + safePadding;
+    const radiusY = geometry.height / 2 + safePadding;
+    const nx = local.x / Math.max(EPSILON, radiusX);
+    const ny = local.y / Math.max(EPSILON, radiusY);
+    return nx * nx + ny * ny < 1;
+  }
   return Math.abs(local.x) < geometry.width / 2 + safePadding &&
     Math.abs(local.y) < geometry.height / 2 + safePadding;
 }
@@ -106,6 +120,13 @@ export function getEnvironmentalObjectSupportRadius(instance, directionX, direct
 
   const axisX = { x: Math.cos(geometry.rotation), y: Math.sin(geometry.rotation) };
   const axisY = { x: -Math.sin(geometry.rotation), y: Math.cos(geometry.rotation) };
-  return Math.abs(dx * axisX.x + dy * axisX.y) * geometry.width / 2 +
-    Math.abs(dx * axisY.x + dy * axisY.y) * geometry.height / 2;
+  const localX = dx * axisX.x + dy * axisX.y;
+  const localY = dx * axisY.x + dy * axisY.y;
+  if (geometry.shape === "ellipse") {
+    const radiusX = geometry.width / 2;
+    const radiusY = geometry.height / 2;
+    return Math.sqrt((radiusX * localX) ** 2 + (radiusY * localY) ** 2);
+  }
+  return Math.abs(localX) * geometry.width / 2 +
+    Math.abs(localY) * geometry.height / 2;
 }

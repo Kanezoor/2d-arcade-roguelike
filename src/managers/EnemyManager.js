@@ -6,6 +6,7 @@ import { isPointInsideRoom } from "../world/RoomGeometry.js";
 import { updateCoverCombatAI } from "../ai/CoverCombatAI.js";
 import { updateSkirmisherAI } from "../ai/SkirmisherAI.js";
 import { updateSummonerAI } from "../ai/SummonerAI.js";
+import { updateGuardianAI } from "../ai/GuardianAI.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
   const environment = scene.roomManager?.roomEnvironment;
@@ -82,6 +83,7 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
   const isCharger = enemyType === 'charger';
   const isSkirmisher = enemyType === 'skirmisher';
   const isSummoner = enemyType === 'summoner';
+  const isGuardian = enemyType === "guardian";
 
   let key;
 
@@ -91,6 +93,8 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     key = 'skirmisherEnemy'
   } else if (isSummoner) {
     key = 'summonerEnemy'
+  } else if (isGuardian) {
+    key = "guardianEnemy"
   } else if (isCharger) {
     key = 'chargerEnemy'
   } else if (isBrute) {
@@ -116,7 +120,33 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
 
   let config;
 
-  if (isSummoner) {
+  if (isGuardian) {
+    config = {
+      health: 11,
+      speed: 2.0,
+      damage: 8,
+      score: 38,
+      color: 0x3e9bc9,
+      knockbackResistance: 0.78,
+      behavior: "guardian",
+      guardianTactics: {
+        protectionRadius: 188,
+        protectedDamageMultiplier: 0.65,
+        allySearchRadius: 315,
+        guardOffset: 72,
+        guardMoveSpeedMultiplier: 0.92,
+        soloPreferredDistance: 158,
+        soloDistanceBand: 34,
+        arrivalDistance: 13,
+        routeSampleSpacing: 24,
+        roomPadding: 30,
+      },
+      xp: 48,
+      hitReactionDistance: 12,
+      hitPushDuration: 75,
+      hitStunDuration: 100,
+    };
+  } else if (isSummoner) {
     config = {
       health: 7,
       speed: 2.15,
@@ -317,17 +347,31 @@ function spawnSummonedMinion(scene, summoner, position, waveIndex, index) {
 
 export function updateEnemies(scene) {
 
+  const sprites = scene.enemies.getChildren();
+  // Protection is recalculated by living Guardians every frame. Reset first so
+  // allies immediately lose the benefit when a Guardian dies or moves away.
+  sprites.forEach(sprite => {
+    const ally = sprite?.enemy;
+    if (!ally) return;
+    ally.damageTakenMultiplier = 1;
+    ally.protectedByGuardianId = null;
+  });
+
   // Enemies in a vestibule encounter remain dormant until the player crosses
   // the inner threshold. Keep their physics bodies stationary while dormant.
   if (scene.roomManager && !scene.roomManager.isEncounterActive) {
-    scene.enemies.getChildren().forEach(sprite => sprite.setVelocity(0, 0));
+    sprites.forEach(sprite => sprite.setVelocity(0, 0));
     return;
   }
 
-  scene.enemies.getChildren().forEach(sprite => {
+  sprites.forEach(sprite => {
 
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;
+
+    if (enemy.behavior === "guardian" && updateGuardianAI(enemy, scene)) {
+      return;
+    }
 
     if (enemy.behavior === "summoner" && updateSummonerAI(
       enemy,

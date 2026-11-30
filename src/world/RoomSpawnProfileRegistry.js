@@ -34,7 +34,7 @@ function normalizeSlot(slot, profileId) {
   if (![slot.x, slot.y].every(Number.isFinite) || slot.x <= 0 || slot.x >= 1 || slot.y <= 0 || slot.y >= 1) {
     throw new RangeError(`Spawn profile "${profileId}" slot "${slot.id}" requires normalized x/y values between 0 and 1.`);
   }
-  const allowedRoles = slot.allowedRoles ?? ["melee", "ranged", "heavy", "charger"];
+  const allowedRoles = slot.allowedRoles ?? ["melee", "ranged", "heavy", "charger", "support"];
   if (!Array.isArray(allowedRoles) || !allowedRoles.length || allowedRoles.some(role => typeof role !== "string" || !role.trim())) {
     throw new TypeError(`Spawn profile "${profileId}" slot "${slot.id}" requires allowedRoles.`);
   }
@@ -189,12 +189,12 @@ export default class RoomSpawnProfileRegistry {
     // Geometry-aware deterministic fallback anchors. These are still authored
     // room-relative points; no radius-based random spawning is reintroduced.
     const fallbackSlots = [
-      { id: "fallback-nw", x: 0.28, y: 0.28, allowedRoles: ["melee", "heavy", "charger"] },
-      { id: "fallback-ne", x: 0.72, y: 0.28, allowedRoles: ["ranged", "heavy"] },
-      { id: "fallback-sw", x: 0.28, y: 0.72, allowedRoles: ["melee", "charger"] },
-      { id: "fallback-se", x: 0.72, y: 0.72, allowedRoles: ["melee", "ranged", "heavy", "charger"] },
-      { id: "fallback-n", x: 0.5, y: 0.2, allowedRoles: ["ranged", "heavy"] },
-      { id: "fallback-s", x: 0.5, y: 0.8, allowedRoles: ["melee", "charger"] },
+      { id: "fallback-nw", x: 0.28, y: 0.28, allowedRoles: ["melee", "heavy", "charger", "support"] },
+      { id: "fallback-ne", x: 0.72, y: 0.28, allowedRoles: ["ranged", "heavy", "support"] },
+      { id: "fallback-sw", x: 0.28, y: 0.72, allowedRoles: ["melee", "charger", "support"] },
+      { id: "fallback-se", x: 0.72, y: 0.72, allowedRoles: ["melee", "ranged", "heavy", "charger", "support"] },
+      { id: "fallback-n", x: 0.5, y: 0.2, allowedRoles: ["ranged", "heavy", "support"] },
+      { id: "fallback-s", x: 0.5, y: 0.8, allowedRoles: ["melee", "charger", "support"] },
     ];
     const accepted = [];
     const fallbackRandom = createRandom((seed ^ 0x9e3779b9) >>> 0);
@@ -222,7 +222,7 @@ export default class RoomSpawnProfileRegistry {
           x: center.x,
           y: center.y,
           role: "melee",
-          allowedRoles: ["melee", "ranged", "heavy", "charger"],
+          allowedRoles: ["melee", "ranged", "heavy", "charger", "support"],
         });
       }
     }
@@ -239,7 +239,7 @@ export default class RoomSpawnProfileRegistry {
 
 export function createDefaultRoomSpawnProfileRegistry() {
   const allShapes = ["square", "rectangle", "diamond", "circle", "octagon"];
-  const flexible = ["melee", "ranged", "heavy", "charger"];
+  const flexible = ["melee", "ranged", "heavy", "charger", "support"];
   return new RoomSpawnProfileRegistry([
     {
       id: "basic-opposed-pair",

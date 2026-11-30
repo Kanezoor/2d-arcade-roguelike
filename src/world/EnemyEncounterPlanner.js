@@ -27,6 +27,7 @@ const DEFAULT_ARCHETYPES = Object.freeze({
   summoner: { role: "ranged", tier: 2, cost: 5 },
   brute: { role: "heavy", tier: 2, cost: 4 },
   charger: { role: "charger", tier: 2, cost: 4 },
+  guardian: { role: "support", tier: 2, cost: 5 },
 });
 
 const DEFAULT_POOLS = Object.freeze({
@@ -41,6 +42,7 @@ const DEFAULT_POOLS = Object.freeze({
     { type: "summoner", weight: 7 },
     { type: "brute", weight: 16 },
     { type: "charger", weight: 12 },
+    { type: "guardian", weight: 8 },
   ],
   advanced: [
     { type: "blue", weight: 20 },
@@ -49,6 +51,7 @@ const DEFAULT_POOLS = Object.freeze({
     { type: "summoner", weight: 10 },
     { type: "brute", weight: 20 },
     { type: "charger", weight: 20 },
+    { type: "guardian", weight: 12 },
   ],
 });
 
