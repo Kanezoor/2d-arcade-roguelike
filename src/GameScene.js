@@ -72,6 +72,13 @@ export class GameScene extends Phaser.Scene {
       0
     );
 
+    // Temporary starter test item for H.14.1; later moved into the loot pool.
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.manualEnergyCell),
+      6,
+      0
+    );
+
     this.bosses = this.add.group();
     this.roomManager = new RoomManager(this);
     this.projectiles = this.add.group();
@@ -132,6 +139,7 @@ export class GameScene extends Phaser.Scene {
     this.roomManager.start();
 
     this.createWorldWeapon(this.player.laserGun);
+    this.createWorldWeapon(this.player.chargedLaserCannon);
 
     // Keep screen-space UI and interactive menus out of the zooming world camera.
     if (this.game.scene.keys?.HUDScene) {

@@ -42,6 +42,7 @@ export default class Player {
     this.basicWeapon = WeaponFactory.create('basic_gun', this);
     this.shotgun = WeaponFactory.create('shotgun', this);
     this.laserGun = WeaponFactory.create('laser_gun', this);
+    this.chargedLaserCannon = WeaponFactory.create('charged_laser_cannon', this);
     this.weaponSlots = [this.basicWeapon, this.shotgun];
     this.activeWeaponSlot = 0;
 
@@ -290,7 +291,10 @@ export default class Player {
         angle,
       );
 
-      if (this.scene.time.now - this.lastDamageTime < this.damageCooldown) {
+      if (
+        !context.bypassDamageCooldown &&
+        this.scene.time.now - this.lastDamageTime < this.damageCooldown
+      ) {
         return false;
       }
 

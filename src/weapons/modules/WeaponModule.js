@@ -5,6 +5,10 @@ export default class WeaponModule {
     this.id = null;
   }
 
+  isCompatibleWith(weapon) {
+    return weapon === this.weapon;
+  }
+
   install() {
   }
 

@@ -2,6 +2,7 @@ import PrecisionModule from "./PrecisionModule.js";
 import AcceleratedRoundsModule from "./AcceleratedRoundsModule.js";
 import HeavyRoundsModule from "./HeavyRoundsModule.js";
 import PenetratorModule from "./PenetratorModule.js";
+import ManualEnergyCellModule from "./ManualEnergyCellModule.js";
 
 export default class WeaponModuleFactory {
 
@@ -15,6 +16,8 @@ export default class WeaponModuleFactory {
         return new HeavyRoundsModule(weapon);
       case "penetrator":
         return new PenetratorModule(weapon);
+      case "manualEnergyCell":
+        return new ManualEnergyCellModule(weapon);
       default:
         console.warn(
           `Unknown weapon module: ${id}`

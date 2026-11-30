@@ -3,6 +3,7 @@ const laserGun = {
   name: 'Laser Gun',
   description: 'A continuous laser beam.',
   rarity: 'Common',
+  weaponFamily: 'laser',
 
   stats: {
     damage: 1,

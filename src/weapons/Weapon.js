@@ -13,6 +13,8 @@ export default class Weapon {
     this.id = '';
     this.name = '';
     this.description = '';
+    this.weaponFamily = "ballistic";
+    this.supportsManualEnergyCell = false;
 
     this.rarity = 'Common';
     this.stats = {};
@@ -33,6 +35,8 @@ export default class Weapon {
     this.name = definition.name;
     this.description = definition.description;
     this.rarity = definition.rarity;
+    this.weaponFamily = definition.weaponFamily ?? "ballistic";
+    this.supportsManualEnergyCell = Boolean(definition.supportsManualEnergyCell);
     this.stats = structuredClone(definition.stats);
     this.currentAmmo = this.stats.magazineSize ?? Infinity;
     this.isReloading = false;
@@ -352,6 +356,7 @@ export default class Weapon {
   ) {
     if (
       !module ||
+      !module.isCompatibleWith?.(this) ||
       !Number.isInteger(slotIndex) ||
       slotIndex < 0 ||
       slotIndex >= this.moduleSlots.length ||

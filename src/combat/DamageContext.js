@@ -13,6 +13,7 @@ export default class DamageContext {
     hitReactionDistance = 0,
     hitPushDuration = 0,
     hitStunDuration = 0,
+    bypassDamageCooldown = false,
   }) {
     this.source = source;
     this.target = target;
@@ -25,5 +26,6 @@ export default class DamageContext {
     this.hitReactionDistance = hitReactionDistance;
     this.hitStunDuration = hitStunDuration;
     this.hitPushDuration = hitPushDuration;
+    this.bypassDamageCooldown = Boolean(bypassDamageCooldown);
   }
 }

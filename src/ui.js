@@ -45,12 +45,20 @@ export function drawUI(gameScene, hudScene) {
   const weapon = gameScene.player.activeWeapon;
   if (weapon) {
     hudScene.weaponNameText.setText(weapon.name);
-    hudScene.weaponAmmoText.setText(
-      weapon.currentAmmo === Infinity
-        ? "READY"
-        : `${weapon.currentAmmo} / ${weapon.stats.magazineSize}`
-    );
-    hudScene.weaponReloadText.setText(weapon.isReloading ? "RELOADING..." : "");
+    if (typeof weapon.getHudState === "function") {
+      const state = weapon.getHudState();
+      hudScene.weaponAmmoText.setText(state.primary ?? "");
+      hudScene.weaponReloadText.setText(state.secondary ?? "");
+      hudScene.weaponReloadText.setColor(state.warning ? "#b45309" : "#555555");
+    } else {
+      hudScene.weaponAmmoText.setText(
+        weapon.currentAmmo === Infinity
+          ? "READY"
+          : `${weapon.currentAmmo} / ${weapon.stats.magazineSize}`
+      );
+      hudScene.weaponReloadText.setText(weapon.isReloading ? "RELOADING..." : "");
+      hudScene.weaponReloadText.setColor("#555555");
+    }
   } else {
     hudScene.weaponNameText.setText("No weapon");
     hudScene.weaponAmmoText.setText("");

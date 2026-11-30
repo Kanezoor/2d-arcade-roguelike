@@ -1,5 +1,14 @@
 
 export const ITEM_DEFINITIONS = {
+  manualEnergyCell: {
+    id: 'manualEnergyCell',
+    name: 'Manual Energy Cell',
+    description: 'Laser weapons no longer recover energy automatically. Press R to swap an energy cell much faster.',
+    category: 'weaponModule',
+    moduleId: 'manualEnergyCell',
+    footprint: [[0, 0]],
+  },
+
   precision: {
     id: 'precision',
     name: 'Precision Module',

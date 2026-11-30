@@ -3,6 +3,7 @@ import SpreadFireMode from "./SpreadFireMode.js";
 import BeamFireMode from "./BeamFireMode.js";
 import AutomaticFireMode from "./AutomaticFireMode.js";
 import BurstFireMode from "./BurstFireMode.js";
+import ChargedBeamFireMode from "./ChargedBeamFireMode.js";
 
 export default class FireModeFactory {
   static create(id, weapon) {
@@ -13,6 +14,8 @@ export default class FireModeFactory {
         return new SpreadFireMode(weapon);
       case 'beam':
         return new BeamFireMode(weapon);
+      case 'chargedBeam':
+        return new ChargedBeamFireMode(weapon);
       case 'automatic':
         return new AutomaticFireMode(weapon);
       case 'burst':
