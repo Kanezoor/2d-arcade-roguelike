@@ -65,6 +65,27 @@ export default class Enemy {
       enemyRadius: skirmisherConfig.enemyRadius ?? 16,
     };
     this.skirmisherAI = null;
+    const summonerConfig = config.summonerTactics && typeof config.summonerTactics === "object"
+      ? config.summonerTactics
+      : {};
+    this.summonerConfig = {
+      preferredDistance: summonerConfig.preferredDistance ?? 278,
+      distanceBand: summonerConfig.distanceBand ?? 48,
+      initialSummonDelayMs: summonerConfig.initialSummonDelayMs ?? 2600,
+      summonCooldownMs: summonerConfig.summonCooldownMs ?? 7200,
+      summonRetryMs: summonerConfig.summonRetryMs ?? 1400,
+      windupMs: summonerConfig.windupMs ?? 820,
+      recoveryMs: summonerConfig.recoveryMs ?? 620,
+      maxSummonsAlive: summonerConfig.maxSummonsAlive ?? 2,
+      summonsPerWave: summonerConfig.summonsPerWave ?? 2,
+      summonSpawnRadius: summonerConfig.summonSpawnRadius ?? 68,
+      minPlayerDistance: summonerConfig.minPlayerDistance ?? 112,
+      minEnemySpacing: summonerConfig.minEnemySpacing ?? 42,
+      minRoomPadding: summonerConfig.minRoomPadding ?? 28,
+    };
+    this.summonerAI = null;
+    this.isSummoned = Boolean(config.isSummoned);
+    this.summonedBy = config.summonedBy ?? null;
     const coverConfig = config.coverTactics && typeof config.coverTactics === "object"
       ? config.coverTactics
       : {};

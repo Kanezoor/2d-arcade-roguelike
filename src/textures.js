@@ -25,6 +25,16 @@ export function createTextures(scene) {
   g.generateTexture("skirmisherEnemy", 26, 26);
   g.clear();
 
+  // Magenta summoner orb with a pale core, distinct from the cyan skirmisher.
+  g.fillStyle(0xb44bd1, 1);
+  g.fillCircle(16, 16, 15);
+  g.fillStyle(0x5b246f, 1);
+  g.fillCircle(16, 16, 10);
+  g.fillStyle(0xffedc2, 1);
+  g.fillCircle(16, 16, 5);
+  g.generateTexture("summonerEnemy", 32, 32);
+  g.clear();
+
   g.fillStyle(0x800080, 1);
   g.fillRect(0, 0, 45, 45);
   g.generateTexture("purpleBrute", 45, 45);

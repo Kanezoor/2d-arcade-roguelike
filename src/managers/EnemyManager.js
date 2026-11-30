@@ -5,6 +5,7 @@ import DamageType from "../combat/DamageType.js";
 import { isPointInsideRoom } from "../world/RoomGeometry.js";
 import { updateCoverCombatAI } from "../ai/CoverCombatAI.js";
 import { updateSkirmisherAI } from "../ai/SkirmisherAI.js";
+import { updateSummonerAI } from "../ai/SummonerAI.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
   const environment = scene.roomManager?.roomEnvironment;
@@ -80,6 +81,7 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
   const isRanged = enemyType === 'ranged';
   const isCharger = enemyType === 'charger';
   const isSkirmisher = enemyType === 'skirmisher';
+  const isSummoner = enemyType === 'summoner';
 
   let key;
 
@@ -87,6 +89,8 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     key = 'rangedEnemy'
   } else if (isSkirmisher) {
     key = 'skirmisherEnemy'
+  } else if (isSummoner) {
+    key = 'summonerEnemy'
   } else if (isCharger) {
     key = 'chargerEnemy'
   } else if (isBrute) {
@@ -112,7 +116,36 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
 
   let config;
 
-  if (isSkirmisher) {
+  if (isSummoner) {
+    config = {
+      health: 7,
+      speed: 2.15,
+      damage: 6,
+      score: 36,
+      color: 0xb44bd1,
+      knockbackResistance: 0.58,
+      behavior: "summoner",
+      summonerTactics: {
+        preferredDistance: 278,
+        distanceBand: 48,
+        initialSummonDelayMs: 2600,
+        summonCooldownMs: 7200,
+        summonRetryMs: 1400,
+        windupMs: 820,
+        recoveryMs: 620,
+        maxSummonsAlive: 2,
+        summonsPerWave: 2,
+        summonSpawnRadius: 68,
+        minPlayerDistance: 112,
+        minEnemySpacing: 42,
+        minRoomPadding: 28,
+      },
+      xp: 45,
+      hitReactionDistance: 14,
+      hitPushDuration: 55,
+      hitStunDuration: 80,
+    };
+  } else if (isSkirmisher) {
     config = {
       health: 4,
       speed: 3.25,
@@ -215,10 +248,71 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     }
   }
 
+  if (spawnOptions.summoned) {
+    // Summoned minions are persistent encounter entries, but intentionally do
+    // not award score/XP: otherwise the Summoner could be used as an XP farm.
+    config = {
+      ...config,
+      health: 2,
+      speed: 3.35,
+      damage: 6,
+      score: 0,
+      xp: 0,
+      color: 0xb58ac6,
+      knockbackResistance: 0.28,
+    };
+    sprite.setTint?.(0xb58ac6);
+  }
   config.id = spawnOptions.id ?? null;
   config.spawnPointId = spawnOptions.spawnPointId ?? null;
   config.spawnRole = spawnOptions.role ?? null;
+  config.isSummoned = Boolean(spawnOptions.summoned);
+  config.summonedBy = spawnOptions.summonedBy ?? null;
   return new Enemy(sprite, config, scene);
+}
+
+function spawnSummonedMinion(scene, summoner, position, waveIndex, index) {
+  const room = scene.roomManager?.currentRoomData;
+  const plan = room?.enemySpawnPlan;
+  if (!room || !plan || !summoner) return null;
+
+  const ownerId = summoner.id ?? `${room.id}:summoner:${summoner.spawnPointId ?? "slot"}`;
+  const id = `${ownerId}:summon-${waveIndex}-${index}`;
+  const spawnPointId = `${ownerId}:summon-slot-${waveIndex}-${index}`;
+  if (plan.entries.some(entry => entry.id === id)) return null;
+
+  const minion = spawnEnemy(scene, "blue", {
+    id,
+    spawnPointId,
+    role: "melee",
+    x: position.x,
+    y: position.y,
+    summoned: true,
+    summonedBy: ownerId,
+    summonWave: waveIndex,
+  });
+  if (!minion) return null;
+
+  // Add the successful summon to the room's canonical spawn plan. It will be
+  // recreated at this exact position on revisit unless its stable ID was
+  // recorded as defeated in RoomState.
+  room.setEnemySpawnPlan({
+    ...plan,
+    entries: [...plan.entries, {
+      id,
+      enemyType: "blue",
+      spawnPointId,
+      x: position.x,
+      y: position.y,
+      role: "melee",
+      tier: 1,
+      budgetCost: 0,
+      summoned: true,
+      summonedBy: ownerId,
+      summonWave: waveIndex,
+    }],
+  });
+  return minion;
 }
 
 export function updateEnemies(scene) {
@@ -234,6 +328,16 @@ export function updateEnemies(scene) {
 
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;
+
+    if (enemy.behavior === "summoner" && updateSummonerAI(
+      enemy,
+      scene,
+      (summoner, position, waveIndex, index) => spawnSummonedMinion(
+        scene, summoner, position, waveIndex, index,
+      ),
+    )) {
+      return;
+    }
 
     if (enemy.behavior === "skirmisher" && updateSkirmisherAI(enemy, scene)) {
       return;

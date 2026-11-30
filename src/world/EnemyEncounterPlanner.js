@@ -24,6 +24,7 @@ const DEFAULT_ARCHETYPES = Object.freeze({
   blue: { role: "melee", tier: 1, cost: 2 },
   ranged: { role: "ranged", tier: 1, cost: 3 },
   skirmisher: { role: "melee", tier: 2, cost: 3 },
+  summoner: { role: "ranged", tier: 2, cost: 5 },
   brute: { role: "heavy", tier: 2, cost: 4 },
   charger: { role: "charger", tier: 2, cost: 4 },
 });
@@ -37,6 +38,7 @@ const DEFAULT_POOLS = Object.freeze({
     { type: "blue", weight: 35 },
     { type: "ranged", weight: 24 },
     { type: "skirmisher", weight: 13 },
+    { type: "summoner", weight: 7 },
     { type: "brute", weight: 16 },
     { type: "charger", weight: 12 },
   ],
@@ -44,6 +46,7 @@ const DEFAULT_POOLS = Object.freeze({
     { type: "blue", weight: 20 },
     { type: "ranged", weight: 22 },
     { type: "skirmisher", weight: 18 },
+    { type: "summoner", weight: 10 },
     { type: "brute", weight: 20 },
     { type: "charger", weight: 20 },
   ],

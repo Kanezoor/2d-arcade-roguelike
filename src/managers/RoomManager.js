@@ -343,6 +343,9 @@ export default class RoomManager {
         role: entry.role,
         x: entry.x,
         y: entry.y,
+        summoned: Boolean(entry.summoned),
+        summonedBy: entry.summonedBy ?? null,
+        summonWave: entry.summonWave ?? null,
       });
       if (enemy) spawned.push(enemy);
     }
