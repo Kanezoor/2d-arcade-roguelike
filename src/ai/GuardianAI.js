@@ -10,6 +10,9 @@ const DEFAULT_CONFIG = Object.freeze({
   soloDistanceBand: 34,
   arrivalDistance: 13,
   routeSampleSpacing: 24,
+  allyPathClearance: 44,
+  stagingOffset: 60,
+  routeReplanIntervalMs: 350,
   roomPadding: 30,
   auraFillColor: 0x43b9e8,
   auraStrokeColor: 0x69d7ff,
@@ -41,6 +44,9 @@ function ensureState(enemy) {
     targetId: null,
     nextTargetScanAt: 0,
     elapsedMs: 0,
+    guardRoute: null,
+    routeTargetId: null,
+    nextRoutePlanAt: 0,
   };
   return enemy.guardianAI;
 }
@@ -93,7 +99,25 @@ function isRouteClear(environment, from, to, padding, spacing) {
   return true;
 }
 
-function chooseGuardPosition(enemy, ally, player, scene, config) {
+function distancePointToSegment(point, start, end) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared <= 1e-8) return distance(point, start);
+  const t = Math.max(0, Math.min(1,
+    ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
+  ));
+  return distance(point, { x: start.x + dx * t, y: start.y + dy * t });
+}
+
+function isSafeApproachSegment(from, to, ally, environment, config) {
+  // Enemies have Matter bodies too. Do not plan a straight approach through
+  // the ally being protected; route around its side instead.
+  if (distancePointToSegment(ally.sprite, from, to) < config.allyPathClearance) return false;
+  return isRouteClear(environment, from, to, 18, config.routeSampleSpacing);
+}
+
+function chooseGuardRoute(enemy, ally, player, scene, config) {
   const room = scene.roomManager?.currentRoomData;
   const environment = scene.roomManager?.roomEnvironment;
   if (!room || !ally?.sprite || !player) return null;
@@ -103,22 +127,81 @@ function chooseGuardPosition(enemy, ally, player, scene, config) {
   const length = Math.max(0.001, Math.hypot(dx, dy));
   const towardPlayer = { x: dx / length, y: dy / length };
   const perpendicular = { x: -towardPlayer.y, y: towardPlayer.x };
-  const offset = config.guardOffset;
-  const candidates = [
-    { x: ally.sprite.x + towardPlayer.x * offset, y: ally.sprite.y + towardPlayer.y * offset, bias: 0 },
-    { x: ally.sprite.x + perpendicular.x * offset, y: ally.sprite.y + perpendicular.y * offset, bias: 18 },
-    { x: ally.sprite.x - perpendicular.x * offset, y: ally.sprite.y - perpendicular.y * offset, bias: 18 },
-    { x: ally.sprite.x - towardPlayer.x * offset, y: ally.sprite.y - towardPlayer.y * offset, bias: 42 },
-  ];
-
   const current = { x: enemy.sprite.x, y: enemy.sprite.y };
-  const valid = candidates.filter(point =>
-    isPointInsideRoom(room, point.x, point.y, config.roomPadding) &&
-    (typeof environment?.isPositionClear !== "function" || environment.isPositionClear(point.x, point.y, 22)) &&
-    isRouteClear(environment, current, point, 18, config.routeSampleSpacing)
-  );
-  valid.sort((a, b) => (distance(current, a) + a.bias) - (distance(current, b) + b.bias));
-  return valid[0] ?? null;
+  const offset = config.guardOffset;
+  const stagingOffset = Math.max(config.allyPathClearance + 12, config.stagingOffset);
+
+  // All final guard positions remain in the player's forward hemisphere.
+  // This deliberately excludes the old directly-behind-the-ally fallback.
+  // If the frontal point is blocked, the Guardian can take a forward flank.
+  const angleOptions = [
+    { angle: 0, rank: 0 },
+    { angle: -32, rank: 1 },
+    { angle: 32, rank: 1 },
+    { angle: -58, rank: 2 },
+    { angle: 58, rank: 2 },
+  ];
+  const routes = [];
+
+  for (const option of angleOptions) {
+    const radians = option.angle * Math.PI / 180;
+    const dir = {
+      x: towardPlayer.x * Math.cos(radians) - towardPlayer.y * Math.sin(radians),
+      y: towardPlayer.x * Math.sin(radians) + towardPlayer.y * Math.cos(radians),
+    };
+    const goal = {
+      x: ally.sprite.x + dir.x * offset,
+      y: ally.sprite.y + dir.y * offset,
+    };
+
+    if (!isPointInsideRoom(room, goal.x, goal.y, config.roomPadding)) continue;
+    if (typeof environment?.isPositionClear === "function" && !environment.isPositionClear(goal.x, goal.y, 22)) continue;
+
+    // First try a direct route if it does not cross the protected ally.
+    if (isSafeApproachSegment(current, goal, ally, environment, config)) {
+      routes.push({
+        score: option.rank * 180 + distance(current, goal),
+        waypoints: [goal],
+      });
+      continue;
+    }
+
+    // If the Guardian is on the far side of the ally, route around either
+    // flank before moving to the forward guard position. This avoids trying
+    // to push through the Summoner or another protected enemy's Matter body.
+    for (const side of [-1, 1]) {
+      const waypoint = {
+        x: ally.sprite.x + perpendicular.x * stagingOffset * side,
+        y: ally.sprite.y + perpendicular.y * stagingOffset * side,
+      };
+      if (!isPointInsideRoom(room, waypoint.x, waypoint.y, config.roomPadding)) continue;
+      if (typeof environment?.isPositionClear === "function" && !environment.isPositionClear(waypoint.x, waypoint.y, 22)) continue;
+      if (!isSafeApproachSegment(current, waypoint, ally, environment, config)) continue;
+      if (!isSafeApproachSegment(waypoint, goal, ally, environment, config)) continue;
+
+      routes.push({
+        score: option.rank * 180 + distance(current, waypoint) + distance(waypoint, goal),
+        waypoints: [waypoint, goal],
+      });
+    }
+  }
+
+  routes.sort((a, b) => a.score - b.score);
+  return routes[0]?.waypoints ?? null;
+}
+
+function isGuardRouteStillValid(enemy, ally, route, scene, config) {
+  if (!Array.isArray(route) || route.length === 0) return true;
+  const room = scene.roomManager?.currentRoomData;
+  const environment = scene.roomManager?.roomEnvironment;
+  let previous = { x: enemy.sprite.x, y: enemy.sprite.y };
+  for (const point of route) {
+    if (!isPointInsideRoom(room, point.x, point.y, config.roomPadding)) return false;
+    if (typeof environment?.isPositionClear === "function" && !environment.isPositionClear(point.x, point.y, 22)) return false;
+    if (!isSafeApproachSegment(previous, point, ally, environment, config)) return false;
+    previous = point;
+  }
+  return true;
 }
 
 function moveTowards(enemy, target, config) {
@@ -181,11 +264,31 @@ export function updateGuardianAI(enemy, scene) {
 
   const target = allies.find(ally => ally.id && ally.id === state.targetId && ally !== enemy);
   if (target) {
-    const guardPosition = chooseGuardPosition(enemy, target, player, scene, config);
-    if (guardPosition) moveTowards(enemy, guardPosition, config);
-    else stop(enemy);
+    // Replan when the protected ally changes or the current route ages out.
+    // Keeping a short-lived route prevents the Guardian from oscillating as
+    // the player moves, while still allowing it to react to changing geometry.
+    const routeTargetChanged = state.routeTargetId !== target.id;
+    const routeExpired = state.elapsedMs >= state.nextRoutePlanAt;
+    const routeInvalid = state.guardRoute?.length > 0
+      && !isGuardRouteStillValid(enemy, target, state.guardRoute, scene, config);
+    const routeNotPlanned = state.guardRoute === null;
+    if (routeTargetChanged || routeExpired || routeInvalid || routeNotPlanned) {
+      state.guardRoute = chooseGuardRoute(enemy, target, player, scene, config) ?? [];
+      state.routeTargetId = target.id;
+      state.nextRoutePlanAt = state.elapsedMs + config.routeReplanIntervalMs;
+    }
+
+    while (state.guardRoute.length > 0) {
+      const reached = moveTowards(enemy, state.guardRoute[0], config);
+      if (!reached) break;
+      state.guardRoute.shift();
+    }
+    if (state.guardRoute.length === 0) stop(enemy);
     return true;
   }
+
+  state.guardRoute = null;
+  state.routeTargetId = null;
 
   // If the Guardian has no ally to protect, it defends its own position but
   // will engage a nearby player rather than remaining completely inert.
