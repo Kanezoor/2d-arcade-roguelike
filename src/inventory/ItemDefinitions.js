@@ -9,6 +9,51 @@ export const ITEM_DEFINITIONS = {
     footprint: [[0, 0]],
   },
 
+  divergentEmitters: {
+    id: 'divergentEmitters',
+    name: 'Divergent Emitters',
+    description: 'Widens the four initial rays for broader room coverage, but takes longer to fully converge.',
+    category: 'weaponModule',
+    moduleId: 'divergentEmitters',
+    footprint: [[0, 0]],
+  },
+
+  refractionArray: {
+    id: 'refractionArray',
+    name: 'Prismatic Refraction Array',
+    description: 'Allows convergent laser rays to reflect from solid surfaces up to two times, retaining some damage after each bounce.',
+    category: 'weaponModule',
+    moduleId: 'refractionArray',
+    footprint: [[0, 0]],
+  },
+
+  innerFocusingLens: {
+    id: 'innerFocusingLens',
+    name: 'Inner Focusing Lens',
+    description: 'Reduces the time required for the two inner rays to converge.',
+    category: 'weaponModule',
+    moduleId: 'innerFocusingLens',
+    footprint: [[0, 0]],
+  },
+
+  outerFocusingLens: {
+    id: 'outerFocusingLens',
+    name: 'Outer Focusing Lens',
+    description: 'Reduces the time required for the two outer rays to complete the second convergence stage.',
+    category: 'weaponModule',
+    moduleId: 'outerFocusingLens',
+    footprint: [[0, 0]],
+  },
+
+  convergentEnergyAmplifier: {
+    id: 'convergentEnergyAmplifier',
+    name: 'Convergent Energy Amplifier',
+    description: 'Increases assembly-ray and focused-beam damage by 20%, and increases beam thickness by 12%.',
+    category: 'weaponModule',
+    moduleId: 'convergentEnergyAmplifier',
+    footprint: [[0, 0]],
+  },
+
   precision: {
     id: 'precision',
     name: 'Precision Module',

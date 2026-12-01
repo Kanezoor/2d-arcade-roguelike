@@ -44,6 +44,7 @@ export default class Player {
     this.laserGun = WeaponFactory.create('laser_gun', this);
     this.chargedLaserCannon = WeaponFactory.create('charged_laser_cannon', this);
     this.continuousLaserRifle = WeaponFactory.create('continuous_laser_rifle', this);
+    this.convergentLaserCannon = WeaponFactory.create('convergent_laser_cannon', this);
     this.weaponSlots = [this.basicWeapon, this.shotgun];
     this.activeWeaponSlot = 0;
 

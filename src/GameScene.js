@@ -79,6 +79,33 @@ export class GameScene extends Phaser.Scene {
       0
     );
 
+    // Temporary H.14.3 test modules; these will move into the loot pool later.
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.divergentEmitters),
+      0,
+      2
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.refractionArray),
+      2,
+      2
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.innerFocusingLens),
+      4,
+      2
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.convergentEnergyAmplifier),
+      6,
+      2
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.outerFocusingLens),
+      0,
+      3
+    );
+
     this.bosses = this.add.group();
     this.roomManager = new RoomManager(this);
     this.projectiles = this.add.group();
@@ -141,6 +168,7 @@ export class GameScene extends Phaser.Scene {
     this.createWorldWeapon(this.player.laserGun);
     this.createWorldWeapon(this.player.chargedLaserCannon);
     this.createWorldWeapon(this.player.continuousLaserRifle);
+    this.createWorldWeapon(this.player.convergentLaserCannon);
 
     // Keep screen-space UI and interactive menus out of the zooming world camera.
     if (this.game.scene.keys?.HUDScene) {

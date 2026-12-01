@@ -62,6 +62,9 @@ export default class WorldWeapon {
       case "continuous_laser_rifle":
         return 0x38d9ff;
 
+      case "convergent_laser_cannon":
+        return 0x7be6ff;
+
       default:
         return 0x777777;
     }

@@ -3,6 +3,7 @@ import Shotgun from "./Shotgun.js";
 import LaserGun from "./LaserGun.js";
 import ChargedLaserCannon from "./ChargedLaserCannon.js";
 import ContinuousLaserRifle from "./ContinuousLaserRifle.js";
+import ConvergentLaserCannon from "./ConvergentLaserCannon.js";
 
 export default class WeaponFactory {
   static create(id, owner) {
@@ -17,6 +18,8 @@ export default class WeaponFactory {
         return new ChargedLaserCannon(owner);
       case 'continuous_laser_rifle':
         return new ContinuousLaserRifle(owner);
+      case 'convergent_laser_cannon':
+        return new ConvergentLaserCannon(owner);
       default:
         console.warn(`Uknown weapon id: ${id}`);
         return null;
