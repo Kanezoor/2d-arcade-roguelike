@@ -2,6 +2,7 @@ import BasicGun from "../weapons/BasicGun.js";
 import Shotgun from "./Shotgun.js";
 import LaserGun from "./LaserGun.js";
 import ChargedLaserCannon from "./ChargedLaserCannon.js";
+import ContinuousLaserRifle from "./ContinuousLaserRifle.js";
 
 export default class WeaponFactory {
   static create(id, owner) {
@@ -14,6 +15,8 @@ export default class WeaponFactory {
         return new LaserGun(owner);
       case 'charged_laser_cannon':
         return new ChargedLaserCannon(owner);
+      case 'continuous_laser_rifle':
+        return new ContinuousLaserRifle(owner);
       default:
         console.warn(`Uknown weapon id: ${id}`);
         return null;

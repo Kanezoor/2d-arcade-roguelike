@@ -59,6 +59,9 @@ export default class WorldWeapon {
       case "charged_laser_cannon":
         return 0x20dfff;
 
+      case "continuous_laser_rifle":
+        return 0x38d9ff;
+
       default:
         return 0x777777;
     }

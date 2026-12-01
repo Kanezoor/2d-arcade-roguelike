@@ -64,6 +64,8 @@ export default class Beam {
     this.active = false;
     this.graphics = scene.add.graphics();
     this.damageInterval = 200;
+    this.beamWidth = 8;
+    this.beamColor = 0xff0000;
     this.lastDamageTimes = new Map();
     this.lastEnvironmentDamageTimes = new Map();
   }
@@ -77,7 +79,7 @@ export default class Beam {
     this.graphics.clear();
   }
 
-  update(pointer) {
+  update(pointer, { damageEnabled = true } = {}) {
     if (!this.active) {
       return;
     }
@@ -100,7 +102,7 @@ export default class Beam {
     const endY = beamEnd.y;
 
     // A continuous laser can damage destructible cover at the beam's first impact point.
-    if (beamEnd.blockingObject?.environmentalObject?.destructible) {
+    if (damageEnabled && beamEnd.blockingObject?.environmentalObject?.destructible) {
       const now = this.scene.time.now;
       const lastDamageTime = this.lastEnvironmentDamageTimes.get(beamEnd.blockingObject) ?? -Infinity;
       if (now - lastDamageTime >= this.damageInterval) {
@@ -117,8 +119,8 @@ export default class Beam {
     }
 
     this.graphics.lineStyle(
-      8,
-      0xff0000,
+      this.beamWidth,
+      this.beamColor,
       1
     );
 
@@ -134,8 +136,10 @@ export default class Beam {
       endY
     );
 
-    this.checkEnemyCollisions(beamLine);
-    this.checkBossCollisions(beamLine);
+    if (damageEnabled) {
+      this.checkEnemyCollisions(beamLine);
+      this.checkBossCollisions(beamLine);
+    }
   }
 
   checkEnemyCollisions(beamLine) {

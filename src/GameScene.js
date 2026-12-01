@@ -140,6 +140,7 @@ export class GameScene extends Phaser.Scene {
 
     this.createWorldWeapon(this.player.laserGun);
     this.createWorldWeapon(this.player.chargedLaserCannon);
+    this.createWorldWeapon(this.player.continuousLaserRifle);
 
     // Keep screen-space UI and interactive menus out of the zooming world camera.
     if (this.game.scene.keys?.HUDScene) {
