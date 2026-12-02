@@ -33,6 +33,7 @@ export default class Player {
     this.lastDamageTime = 0;
     this.damageCooldown = 500;
     this.currency = 0;
+    this.forgeMaterials = { refinementCore: 0 };
     this.level = 0;
     this.experience = 0;
     this.experienceToNextLevel = 100;
@@ -88,6 +89,8 @@ export default class Player {
     return {
       schemaVersion: 1,
       activeWeaponSlot: this.activeWeaponSlot,
+      currency: Number.isFinite(this.currency) ? Math.max(0, this.currency) : 0,
+      forgeMaterials: { ...(this.forgeMaterials ?? { refinementCore: 0 }) },
       weaponSlots: this.weaponSlots.map(weapon => weapon?.toJSON?.() ?? null),
       knownWeapons: {
         laserGun: this.laserGun?.toJSON?.() ?? null,
@@ -163,7 +166,37 @@ export default class Player {
     previousWeapons.forEach(weapon => {
       if (!restoredKnown.has(weapon)) weapon.destroy?.();
     });
+
+    if (Number.isFinite(snapshot.currency)) {
+      this.currency = Math.max(0, snapshot.currency);
+    }
+    if (snapshot.forgeMaterials && typeof snapshot.forgeMaterials === "object" && !Array.isArray(snapshot.forgeMaterials)) {
+      const restoredMaterials = {};
+      for (const [materialId, amount] of Object.entries(snapshot.forgeMaterials)) {
+        if (typeof materialId !== "string" || !Number.isInteger(amount) || amount < 0) {
+          throw new TypeError(`Invalid forge material balance for "${materialId}".`);
+        }
+        restoredMaterials[materialId] = amount;
+      }
+      this.forgeMaterials = restoredMaterials;
+    } else {
+      this.forgeMaterials ??= { refinementCore: 0 };
+    }
     return true;
+  }
+
+  getForgeMaterialCount(materialId = "refinementCore") {
+    return Math.max(0, Math.floor(this.forgeMaterials?.[materialId] ?? 0));
+  }
+
+  grantForgeMaterial(materialId = "refinementCore", amount = 1) {
+    if (typeof materialId !== "string" || !materialId.trim() || !Number.isInteger(amount) || amount <= 0) {
+      return false;
+    }
+    this.forgeMaterials ??= {};
+    this.forgeMaterials[materialId] = (this.forgeMaterials[materialId] ?? 0) + amount;
+    this.persistWeaponLoadout();
+    return this.forgeMaterials[materialId];
   }
 
   persistWeaponLoadout() {

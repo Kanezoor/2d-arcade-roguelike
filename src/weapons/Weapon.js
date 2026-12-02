@@ -2,6 +2,7 @@ import FireModeFactory from "./firemodes/FireModeFactory.js";
 import Projectile from "../entities/Projectile.js";
 import DamageType from "../combat/DamageType.js";
 import WeaponVariantResolver from "./stats/WeaponVariantResolver.js";
+import WeaponForgeRegistry from "./forge/WeaponForgeRegistry.js";
 const PROJECTILE_REFERENCE_SPEED = 5;
 const MAX_MODULE_SLOTS = 10;
 
@@ -20,6 +21,8 @@ export default class Weapon {
     this.affix = null;
     this.familyStats = {};
     this.uniqueStats = {};
+    this.variantBaseStats = null;
+    this.forgeState = WeaponForgeRegistry.createDefaultState();
     this.description = '';
     this.weaponFamily = "ballistic";
     this.supportsManualEnergyCell = false;
@@ -46,7 +49,9 @@ export default class Weapon {
     this.weaponFamily = definition.weaponFamily ?? "ballistic";
     this.supportsManualEnergyCell = Boolean(definition.supportsManualEnergyCell);
     this.baseStats = structuredClone(definition.stats);
+    this.variantBaseStats = structuredClone(definition.stats);
     this.stats = structuredClone(definition.stats);
+    this.forgeState = WeaponForgeRegistry.createDefaultState();
     this.variantSnapshot = null;
     this.variantSeed = null;
     this.affix = null;
@@ -94,7 +99,13 @@ export default class Weapon {
     const previousAmmoRatio = Number.isFinite(previousMagazine) && previousMagazine > 0
       ? Phaser.Math.Clamp(this.currentAmmo / previousMagazine, 0, 1)
       : 1;
-    const resolvedStats = WeaponVariantResolver.apply(this.baseStats, snapshot, this.id);
+    const resolvedBaseStats = WeaponVariantResolver.apply(this.baseStats, snapshot, this.id);
+    this.variantBaseStats = structuredClone(resolvedBaseStats);
+    const resolvedStats = WeaponForgeRegistry.apply(
+      resolvedBaseStats,
+      this.forgeState ?? WeaponForgeRegistry.createDefaultState(),
+      this.id,
+    );
 
     for (const key of Object.keys(this.stats)) delete this.stats[key];
     Object.assign(this.stats, resolvedStats);
@@ -119,6 +130,31 @@ export default class Weapon {
     return true;
   }
 
+  get enhancementLevel() {
+    return this.forgeState?.enhancementLevel ?? 0;
+  }
+
+  /** Apply a persistent forge state to the weapon's rolled, affixed base stats. */
+  setForgeState(snapshot) {
+    if (!WeaponForgeRegistry.supports(this.id) || !this.variantSnapshot) return false;
+    WeaponForgeRegistry.validateState(snapshot, this.id);
+    const baseStats = this.variantBaseStats ?? this.baseStats;
+    const nextStats = WeaponForgeRegistry.apply(baseStats, snapshot, this.id);
+    const previousAmmo = this.currentAmmo;
+
+    this.forgeState = WeaponForgeRegistry.cloneState(snapshot);
+    for (const key of Object.keys(this.stats)) delete this.stats[key];
+    Object.assign(this.stats, nextStats);
+
+    if (Number.isFinite(this.stats.magazineSize)) {
+      this.currentAmmo = Number.isFinite(previousAmmo)
+        ? Math.max(0, Math.min(this.stats.magazineSize, previousAmmo))
+        : this.stats.magazineSize;
+    }
+    this.fireMode?.onWeaponStatsChanged?.();
+    return true;
+  }
+
   get displayName() {
     let weaponName = this.baseName;
     if (this.affix?.name) {
@@ -126,7 +162,8 @@ export default class Weapon {
         ? `${weaponName} ${this.affix.name}`
         : `${this.affix.name} ${weaponName}`;
     }
-    return `${weaponName} · ${this.rarity ?? "Common"}`;
+    const enhancement = this.enhancementLevel > 0 ? ` +${this.enhancementLevel}` : "";
+    return `${weaponName} · ${this.rarity ?? "Common"}${enhancement}`;
   }
 
   get rarityColor() {
@@ -171,7 +208,11 @@ export default class Weapon {
         ["Final beam width", `${fixed(s.finalBeamWidth * (s.beamWidthMultiplier ?? 1), 1)} px`],
       ],
     };
-    return (entriesByWeapon[this.id] ?? []).map(([label, value]) => ({ label, value }));
+    const entries = (entriesByWeapon[this.id] ?? []).map(([label, value]) => ({ label, value }));
+    if (this.enhancementLevel > 0) {
+      entries.unshift({ label: "Enhancement", value: `+${this.enhancementLevel}` });
+    }
+    return entries;
   }
 
   getVariantSummary() {
@@ -184,6 +225,7 @@ export default class Weapon {
       affix: this.affix ? JSON.parse(JSON.stringify(this.affix)) : null,
       statRollMultipliers: { ...this.variantSnapshot.statRollMultipliers },
       generatedStats: { ...this.variantSnapshot.generatedStats },
+      forgeState: WeaponForgeRegistry.cloneState(this.forgeState ?? WeaponForgeRegistry.createDefaultState()),
       currentStats: { ...this.stats },
     };
   }
@@ -197,6 +239,9 @@ export default class Weapon {
       variantSeed: this.variantSeed,
       variantSnapshot: this.variantSnapshot
         ? JSON.parse(JSON.stringify(this.variantSnapshot))
+        : null,
+      forgeState: WeaponForgeRegistry.supports(this.id)
+        ? WeaponForgeRegistry.cloneState(this.forgeState ?? WeaponForgeRegistry.createDefaultState())
         : null,
       moduleSlots: this.moduleSlots.map(module => module?.id ?? null),
       currentAmmo: Number.isFinite(this.currentAmmo) ? this.currentAmmo : null,

@@ -82,6 +82,11 @@ export default class WeaponFactory {
     if (!weapon) throw new Error(`Unable to restore weapon "${snapshot.weaponId}".`);
 
     try {
+      if (snapshot.forgeState && weapon.variantSnapshot) {
+        weapon.setForgeState(snapshot.forgeState);
+      } else if (snapshot.forgeState && !weapon.variantSnapshot) {
+        throw new Error("Forge state cannot be restored without a generated weapon variant.");
+      }
       if (snapshot.rarity) weapon.rarity = snapshot.rarity;
       if (Array.isArray(snapshot.moduleSlots)) {
         weapon.moduleSlots = new Array(Math.min(10, snapshot.moduleSlots.length)).fill(null);

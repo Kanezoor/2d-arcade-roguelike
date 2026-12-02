@@ -158,6 +158,10 @@ function applyRarityToStat(value, direction, qualityMultiplier) {
 }
 
 export default class WeaponVariantResolver {
+  static normalizeStats(stats, weaponId) {
+    return normalizeStats({ ...stats }, weaponId);
+  }
+
   static supports(weaponId) {
     return SUPPORTED_LASER_BLUEPRINTS.has(weaponId);
   }

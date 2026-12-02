@@ -1454,7 +1454,7 @@ cancelDrag() {
       ? entries.map(entry => `${entry.label}: ${entry.value}`).join("\n")
       : (weapon.description ?? "No weapon statistics available.")));
     const quality = Math.round(((weapon.variantSnapshot?.rarityQualityMultiplier ?? 1) - 1) * 100);
-    this.detailFootprint.setText(`Quality bonus: +${quality}% · Modules ${weapon.modules.length}/${weapon.moduleSlots.length}`);
+    this.detailFootprint.setText(`Quality bonus: +${quality}% · Enhancement +${weapon.enhancementLevel ?? 0} · Modules ${weapon.modules.length}/${weapon.moduleSlots.length}`);
   }
 
   clearWeaponDetails(weapon) {
