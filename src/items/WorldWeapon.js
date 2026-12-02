@@ -27,11 +27,11 @@ export default class WorldWeapon {
     const label = scene.add.text(
       0,
       19,
-      weapon.name,
+      weapon.displayName ?? weapon.name,
       {
         fontFamily: "sans-serif",
         fontSize: "10px",
-        color: "#ffffff",
+        color: weapon.rarityColor ?? "#ffffff",
         backgroundColor: "#202020",
         padding: { x: 3, y: 2 }
       }

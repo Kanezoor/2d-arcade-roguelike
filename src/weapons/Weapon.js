@@ -1,6 +1,7 @@
 import FireModeFactory from "./firemodes/FireModeFactory.js";
 import Projectile from "../entities/Projectile.js";
 import DamageType from "../combat/DamageType.js";
+import WeaponVariantResolver from "./stats/WeaponVariantResolver.js";
 const PROJECTILE_REFERENCE_SPEED = 5;
 const MAX_MODULE_SLOTS = 10;
 
@@ -12,6 +13,12 @@ export default class Weapon {
 
     this.id = '';
     this.name = '';
+    this.baseName = '';
+    this.instanceId = null;
+    this.variantSeed = null;
+    this.variantSnapshot = null;
+    this.familyStats = {};
+    this.uniqueStats = {};
     this.description = '';
     this.weaponFamily = "ballistic";
     this.supportsManualEnergyCell = false;
@@ -37,7 +44,13 @@ export default class Weapon {
     this.rarity = definition.rarity;
     this.weaponFamily = definition.weaponFamily ?? "ballistic";
     this.supportsManualEnergyCell = Boolean(definition.supportsManualEnergyCell);
+    this.baseStats = structuredClone(definition.stats);
     this.stats = structuredClone(definition.stats);
+    this.variantSnapshot = null;
+    this.variantSeed = null;
+    this.familyStats = {};
+    this.uniqueStats = {};
+    this.baseName = definition.name;
     this.currentAmmo = this.stats.magazineSize ?? Infinity;
     this.isReloading = false;
     this.reloadEndTime = 0;
@@ -53,6 +66,127 @@ export default class Weapon {
       this.fireModeId,
       this,
     );
+  }
+
+
+  /**
+   * Apply a persistent per-instance random stat roll. Passing an explicit seed
+   * makes tests/replays reproducible; live loot obtains seeds from the separate
+   * weapon-loot RNG rather than the world-generation seed.
+   */
+  initializeVariant(seedOrOptions, maybeOptions = {}) {
+    if (!WeaponVariantResolver.supports(this.id)) return false;
+    const options = typeof seedOrOptions === "object" && seedOrOptions !== null
+      ? seedOrOptions
+      : { ...maybeOptions, seed: seedOrOptions };
+    const snapshot = options.snapshot ?? options.variantSnapshot ??
+      WeaponVariantResolver.roll(this.id, options.seed ?? options.variantSeed, this.baseStats);
+    WeaponVariantResolver.validateSnapshot(snapshot, this.id);
+
+    const previousMagazine = this.stats.magazineSize;
+    const previousAmmoRatio = Number.isFinite(previousMagazine) && previousMagazine > 0
+      ? Phaser.Math.Clamp(this.currentAmmo / previousMagazine, 0, 1)
+      : 1;
+    const resolvedStats = WeaponVariantResolver.apply(this.baseStats, snapshot, this.id);
+
+    for (const key of Object.keys(this.stats)) delete this.stats[key];
+    Object.assign(this.stats, resolvedStats);
+
+    if (Number.isFinite(this.stats.magazineSize)) {
+      this.currentAmmo = Math.round(this.stats.magazineSize * previousAmmoRatio);
+    }
+
+    this.variantSnapshot = JSON.parse(JSON.stringify(snapshot));
+    this.variantSeed = snapshot.seed;
+    this.rarity = snapshot.rarity ?? this.rarity ?? "Common";
+    this.instanceId = options.instanceId ?? `${this.id}-${snapshot.seed.toString(36)}`;
+    this.familyStats = snapshot.schemaVersion === 2
+      ? { ...snapshot.statRollMultipliers }
+      : { ...(snapshot.familyModifiers ?? {}) };
+    this.uniqueStats = snapshot.schemaVersion === 2
+      ? { ...snapshot.generatedStats }
+      : { ...(snapshot.blueprintModifiers ?? {}) };
+    this.variantLabel = null;
+    this.fireMode?.onWeaponStatsChanged?.();
+    return true;
+  }
+
+  get displayName() {
+    return `${this.baseName} · ${this.rarity ?? "Common"}`;
+  }
+
+  get rarityColor() {
+    return {
+      Common: "#c5c9ce",
+      Uncommon: "#62d18b",
+      Rare: "#62aaff",
+      Epic: "#c08aff",
+      Legendary: "#ffbd55",
+    }[this.rarity] ?? "#ffffff";
+  }
+
+  getStatDisplayEntries() {
+    const s = this.id === "convergent_laser_cannon"
+      ? (this.getEffectiveConvergentStats?.() ?? this.stats)
+      : this.stats;
+    const fixed = (value, digits = 1) => Number.isFinite(value) ? Number(value.toFixed(digits)).toString() : "—";
+    const seconds = value => `${fixed(value / 1000, 2)} s`;
+    const entriesByWeapon = {
+      charged_laser_cannon: [
+        ["Damage", `${fixed(s.damageMin)}–${fixed(s.damageMax)}`],
+        ["Full charge", seconds(s.maxChargeMs)],
+        ["Overcharge window", seconds(s.overchargeWindowMs)],
+        ["Energy recovery", seconds(s.energyRechargeMs)],
+        ["Knockback", `${fixed(s.knockbackMin, 0)}–${fixed(s.knockbackMax, 0)}`],
+        ["Beam width", `${fixed(s.beamWidth)} px`],
+      ],
+      continuous_laser_rifle: [
+        ["Damage per tick", fixed(s.damagePerTick, 2)],
+        ["Damage interval", `${fixed(s.damageIntervalMs, 0)} ms`],
+        ["Energy capacity", `${fixed(s.magazineSize, 0)} charges`],
+        ["Energy recovery", seconds(s.energyRechargeMs)],
+        ["Beam width", `${fixed(s.beamWidth)} px`],
+        ["Range", `${fixed(s.range, 0)} units`],
+      ],
+      convergent_laser_cannon: [
+        ["Focused damage", fixed(s.focusedDamagePerTick, 2)],
+        ["Energy capacity", `${fixed(s.magazineSize, 0)} charges`],
+        ["Initial spread", `${fixed(s.innerSpreadAngleDeg, 1)}° / ${fixed(s.outerSpreadAngleDeg, 1)}°`],
+        ["Convergence", `${fixed(s.innerConvergenceMs, 0)} / ${fixed(s.outerConvergenceMs, 0)} ms`],
+        ["Energy recovery", seconds(s.energyRechargeMs)],
+        ["Final beam width", `${fixed(s.finalBeamWidth * (s.beamWidthMultiplier ?? 1), 1)} px`],
+      ],
+    };
+    return (entriesByWeapon[this.id] ?? []).map(([label, value]) => ({ label, value }));
+  }
+
+  getVariantSummary() {
+    if (!this.variantSnapshot) return null;
+    return {
+      instanceId: this.instanceId,
+      seed: this.variantSeed,
+      rarity: this.rarity,
+      rarityQualityMultiplier: this.variantSnapshot.rarityQualityMultiplier ?? 1,
+      statRollMultipliers: { ...this.variantSnapshot.statRollMultipliers },
+      generatedStats: { ...this.variantSnapshot.generatedStats },
+      currentStats: { ...this.stats },
+    };
+  }
+
+  toJSON() {
+    return {
+      schemaVersion: 1,
+      weaponId: this.id,
+      instanceId: this.instanceId,
+      rarity: this.rarity,
+      variantSeed: this.variantSeed,
+      variantSnapshot: this.variantSnapshot
+        ? JSON.parse(JSON.stringify(this.variantSnapshot))
+        : null,
+      moduleSlots: this.moduleSlots.map(module => module?.id ?? null),
+      currentAmmo: Number.isFinite(this.currentAmmo) ? this.currentAmmo : null,
+      energy: Number.isFinite(this.energy) ? this.energy : null,
+    };
   }
 
   canShoot() {

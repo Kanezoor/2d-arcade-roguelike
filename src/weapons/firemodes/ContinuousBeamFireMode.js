@@ -21,6 +21,14 @@ export default class ContinuousBeamFireMode extends FireMode {
     this.lastPointer = null;
   }
 
+  onWeaponStatsChanged() {
+    this.beam.range = this.weapon.stats.range;
+    this.beam.damage = this.weapon.stats.damagePerTick;
+    this.beam.damageInterval = this.weapon.stats.damageIntervalMs;
+    this.beam.beamWidth = this.weapon.stats.beamWidth;
+    this.beam.beamColor = this.weapon.stats.beamColor;
+  }
+
   shoot(pointer) {
     this.lastPointer = pointer ?? this.lastPointer;
     this.isTriggerHeld = true;

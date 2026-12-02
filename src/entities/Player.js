@@ -1,4 +1,5 @@
 import WeaponFactory from "../weapons/WeaponFactory.js";
+import WeaponLootRandom from "../weapons/stats/WeaponLootRandom.js";
 import HitReaction from "../combat/HitReaction.js";
 import Inventory from "../inventory/Inventory.js";
 
@@ -42,9 +43,9 @@ export default class Player {
     this.basicWeapon = WeaponFactory.create('basic_gun', this);
     this.shotgun = WeaponFactory.create('shotgun', this);
     this.laserGun = WeaponFactory.create('laser_gun', this);
-    this.chargedLaserCannon = WeaponFactory.create('charged_laser_cannon', this);
-    this.continuousLaserRifle = WeaponFactory.create('continuous_laser_rifle', this);
-    this.convergentLaserCannon = WeaponFactory.create('convergent_laser_cannon', this);
+    this.chargedLaserCannon = WeaponFactory.create('charged_laser_cannon', this, { deferVariant: true });
+    this.continuousLaserRifle = WeaponFactory.create('continuous_laser_rifle', this, { deferVariant: true });
+    this.convergentLaserCannon = WeaponFactory.create('convergent_laser_cannon', this, { deferVariant: true });
     this.weaponSlots = [this.basicWeapon, this.shotgun];
     this.activeWeaponSlot = 0;
 
@@ -62,6 +63,131 @@ export default class Player {
     this.reloadKey = scene.input.keyboard.addKey(
       Phaser.Input.Keyboard.KeyCodes.R
     );
+  }
+
+  /**
+   * Give the starter laser pickups independent random rolls from the run's
+   * loot stream. This stream is saved in RunState and is unrelated to world seed.
+   */
+  initializeLaserWeaponVariants(runState = this.scene?.roomManager?.runState ?? null) {
+    const entries = [
+      this.chargedLaserCannon,
+      this.continuousLaserRifle,
+      this.convergentLaserCannon,
+    ];
+    const results = entries.map(weapon => {
+      if (!weapon?.initializeVariant || weapon.variantSnapshot) return false;
+      const seed = WeaponLootRandom.nextSeed(runState);
+      return weapon.initializeVariant(seed);
+    });
+    this.persistWeaponLoadout();
+    return results;
+  }
+
+  getWeaponLoadoutSnapshot() {
+    return {
+      schemaVersion: 1,
+      activeWeaponSlot: this.activeWeaponSlot,
+      weaponSlots: this.weaponSlots.map(weapon => weapon?.toJSON?.() ?? null),
+      knownWeapons: {
+        laserGun: this.laserGun?.toJSON?.() ?? null,
+        chargedLaserCannon: this.chargedLaserCannon?.toJSON?.() ?? null,
+        continuousLaserRifle: this.continuousLaserRifle?.toJSON?.() ?? null,
+        convergentLaserCannon: this.convergentLaserCannon?.toJSON?.() ?? null,
+      },
+    };
+  }
+
+  restoreWeaponLoadout(snapshot) {
+    if (!snapshot || snapshot.schemaVersion !== 1 || !Array.isArray(snapshot.weaponSlots)) {
+      throw new TypeError("Player.restoreWeaponLoadout requires a valid weapon-loadout snapshot.");
+    }
+
+    const restoredSlots = [];
+    try {
+      for (const weaponSnapshot of snapshot.weaponSlots) {
+        restoredSlots.push(weaponSnapshot ? WeaponFactory.restore(weaponSnapshot, this) : null);
+      }
+    } catch (error) {
+      restoredSlots.forEach(weapon => weapon?.destroy?.());
+      throw error;
+    }
+
+    const previousWeapons = new Set([
+      ...this.weaponSlots.filter(Boolean),
+      this.laserGun,
+      this.chargedLaserCannon,
+      this.continuousLaserRifle,
+      this.convergentLaserCannon,
+    ].filter(Boolean));
+    this.activeWeapon?.stop?.();
+    this.weaponSlots = restoredSlots;
+    this.activeWeaponSlot = Number.isInteger(snapshot.activeWeaponSlot)
+      ? Phaser.Math.Clamp(snapshot.activeWeaponSlot, 0, Math.max(0, restoredSlots.length - 1))
+      : 0;
+
+    const knownWeaponAliases = [
+      ["laserGun", "laser_gun"],
+      ["chargedLaserCannon", "charged_laser_cannon"],
+      ["continuousLaserRifle", "continuous_laser_rifle"],
+      ["convergentLaserCannon", "convergent_laser_cannon"],
+    ];
+    const restoredKnown = new Set(restoredSlots.filter(Boolean));
+    for (const [property, expectedId] of knownWeaponAliases) {
+      const weaponSnapshot = snapshot.knownWeapons?.[property];
+      if (!weaponSnapshot) {
+        if (!snapshot.knownWeapons) restoredKnown.add(this[property]);
+        continue;
+      }
+      let weapon = restoredSlots.find(candidate => (
+        candidate?.id === expectedId && candidate.instanceId &&
+        candidate.instanceId === weaponSnapshot.instanceId
+      ));
+      if (!weapon && !weaponSnapshot.instanceId) {
+        weapon = restoredSlots.find(candidate => candidate?.id === expectedId) ?? null;
+      }
+      if (!weapon) weapon = WeaponFactory.restore(weaponSnapshot, this);
+      this[property] = weapon;
+      restoredKnown.add(weapon);
+    }
+
+    const slotAliases = [
+      ["basic_gun", "basicWeapon"],
+      ["shotgun", "shotgun"],
+    ];
+    for (const [weaponId, property] of slotAliases) {
+      const match = restoredSlots.find(weapon => weapon?.id === weaponId);
+      if (match) this[property] = match;
+    }
+
+    previousWeapons.forEach(weapon => {
+      if (!restoredKnown.has(weapon)) weapon.destroy?.();
+    });
+    return true;
+  }
+
+  persistWeaponLoadout() {
+    const runState = this.scene?.roomManager?.runState;
+    if (!runState) return false;
+    return this.saveWeaponLoadoutToRunState(runState);
+  }
+
+  saveWeaponLoadoutToRunState(runState, playerId = "player-1") {
+    if (!runState?.getPlayerState || !runState?.setPlayerState) {
+      throw new TypeError("A compatible RunState is required to save the weapon loadout.");
+    }
+    const existing = runState.getPlayerState(playerId) ?? {};
+    runState.setPlayerState(playerId, {
+      ...existing,
+      weaponLoadout: this.getWeaponLoadoutSnapshot(),
+    });
+    return true;
+  }
+
+  restoreWeaponLoadoutFromRunState(runState, playerId = "player-1") {
+    const savedState = runState?.getPlayerState?.(playerId);
+    if (!savedState?.weaponLoadout) return false;
+    return this.restoreWeaponLoadout(savedState.weaponLoadout);
   }
 
   get activeWeapon() {
@@ -83,6 +209,7 @@ export default class Player {
 
     this.activeWeapon?.stop?.();
     this.activeWeaponSlot = slotIndex;
+    this.persistWeaponLoadout();
 
     if (this.scene.input.activePointer.isDown) {
       this.blockFireUntilRelease = true;
@@ -118,6 +245,7 @@ export default class Player {
     }
 
     this.weaponSlots[slotIndex] = weapon;
+    this.persistWeaponLoadout();
 
     return true;
   }

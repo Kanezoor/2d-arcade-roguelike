@@ -108,6 +108,7 @@ export class GameScene extends Phaser.Scene {
 
     this.bosses = this.add.group();
     this.roomManager = new RoomManager(this);
+    this.player.initializeLaserWeaponVariants(this.roomManager.runState);
     this.projectiles = this.add.group();
     this.particles = this.add.group();
     this.rewards = this.add.group();

@@ -26,11 +26,12 @@ export default class WorldItemPickupSystem {
       "",
       {
         fontFamily: "sans-serif",
-        fontSize: "18px",
+        fontSize: "14px",
         color: "#ffffff",
         backgroundColor: "#171717",
-        padding: { x: 12, y: 8 },
+        padding: { x: 10, y: 6 },
         align: "center",
+        wordWrap: { width: Math.max(280, Math.min(900, screen.scale.width - 40)) },
       }
     )
       .setOrigin(0.5)
@@ -271,7 +272,7 @@ export default class WorldItemPickupSystem {
 
   getPickupName(worldItem) {
     return (
-      worldItem.weapon?.name ??
+      worldItem.weapon?.displayName ?? worldItem.weapon?.name ??
       worldItem.item?.definition?.name ??
       "Unknown item"
     );
@@ -279,26 +280,16 @@ export default class WorldItemPickupSystem {
 
   getWeaponPickupPrompt(worldWeapon) {
     const player = this.scene.player;
-
-    const emptySlotIndex = player.weaponSlots.findIndex(
-      weapon => !weapon
-    );
-
-    if (emptySlotIndex !== -1) {
-      return (
-        `[E] Equip ${worldWeapon.weapon.name} ` +
-        `(slot ${emptySlotIndex + 1})`
-      );
-    }
-
-    const slotIndex = player.activeWeaponSlot;
-    const equippedWeapon = player.weaponSlots[slotIndex];
-
-    return (
-      `[E] Replace ${equippedWeapon?.name ?? "Empty slot"} ` +
-      `with ${worldWeapon.weapon.name} ` +
-      `(slot ${slotIndex + 1})`
-    );
+    const weapon = worldWeapon.weapon;
+    const summary = weapon.getStatDisplayEntries?.()
+      ?.slice(0, 3)
+      .map(entry => `${entry.label}: ${entry.value}`)
+      .join("  ·  ") ?? "";
+    const equipped = player.weaponSlots[player.activeWeaponSlot];
+    const action = player.weaponSlots.some(slot => !slot)
+      ? `Equip ${weapon.displayName ?? weapon.name}`
+      : `Replace ${equipped?.displayName ?? equipped?.name ?? "Empty slot"} with ${weapon.displayName ?? weapon.name}`;
+    return `[E] ${action}\n${summary}`;
   }
 
   showFeedback(message, duration) {

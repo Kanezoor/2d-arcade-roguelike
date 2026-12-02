@@ -44,7 +44,7 @@ export function drawUI(gameScene, hudScene) {
 
   const weapon = gameScene.player.activeWeapon;
   if (weapon) {
-    hudScene.weaponNameText.setText(weapon.name);
+    hudScene.weaponNameText.setText(weapon.displayName ?? weapon.name);
     if (typeof weapon.getHudState === "function") {
       const state = weapon.getHudState();
       hudScene.weaponAmmoText.setText(state.primary ?? "");

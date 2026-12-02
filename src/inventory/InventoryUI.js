@@ -294,6 +294,14 @@ export default class InventoryUI {
         this.scene.player.selectWeaponSlot(slotIndex);
         this.refreshEquipmentPanel();
       });
+      background.on("pointerover", () => {
+        const weapon = this.scene.player.weaponSlots[slotIndex] ?? null;
+        if (weapon) this.showWeaponDetails(weapon);
+      });
+      background.on("pointerout", () => {
+        const weapon = this.scene.player.weaponSlots[slotIndex] ?? null;
+        if (weapon) this.clearWeaponDetails(weapon);
+      });
 
       const weaponName = this.addObject(
         this.scene.add.text(
@@ -453,12 +461,12 @@ export default class InventoryUI {
 
       visual.weaponName.setText(
         weapon
-          ? `${slotIndex + 1}. ${weapon.name}`
+          ? `${slotIndex + 1}. ${weapon.displayName ?? weapon.name}`
           : `${slotIndex + 1}. EMPTY SLOT`
       );
 
       visual.weaponName.setColor(
-        weapon ? "#ffffff" : "#888888"
+        weapon ? (weapon.rarityColor ?? "#ffffff") : "#888888"
       );
 
       visual.activeLabel.setText(
@@ -781,6 +789,7 @@ installModuleFromInventory(
 
   this.removeItemVisuals(item.instanceId);
   this.clearItemDetails(item);
+  this.scene.player.persistWeaponLoadout?.();
   this.refreshEquipmentPanel();
 
   return true;
@@ -856,6 +865,7 @@ removeModuleToInventory(
     return false;
   }
 
+  this.scene.player.persistWeaponLoadout?.();
   this.refreshGridItems();
   this.refreshEquipmentPanel();
 
@@ -900,6 +910,7 @@ moveInstalledModule(
     );
 
     if (moved) {
+      player.persistWeaponLoadout?.();
       this.refreshEquipmentPanel();
     }
 
@@ -947,6 +958,7 @@ moveInstalledModule(
     return false;
   }
 
+  player.persistWeaponLoadout?.();
   this.refreshEquipmentPanel();
 
   return true;
@@ -1342,9 +1354,9 @@ cancelDrag() {
     this.addObject(
       this.scene.add.rectangle(
         x + 140,
-        y + 71,
+        y + 94,
         280,
-        142,
+        188,
         0x242424,
         1
       ).setStrokeStyle(1, 0x666666),
@@ -1387,10 +1399,10 @@ cancelDrag() {
         "Hover over an item to inspect it.",
         {
           fontFamily: "sans-serif",
-          fontSize: "13px",
+          fontSize: "12px",
           color: "#dddddd",
           wordWrap: { width: 250 },
-          lineSpacing: 3
+          lineSpacing: 2
         }
       ),
       2003
@@ -1399,7 +1411,7 @@ cancelDrag() {
     this.detailFootprint = this.addObject(
       this.scene.add.text(
         x + 12,
-        y + 118,
+        y + 166,
         "",
         {
           fontFamily: "sans-serif",
@@ -1414,7 +1426,7 @@ cancelDrag() {
   showItemDetails(item) {
     this.hoveredItemId = item.instanceId;
 
-    this.detailName.setText(item.definition.name);
+    this.detailName.setText(item.definition.name).setColor("#ffffff");
     this.detailCategory.setText(
       item.definition.category.toUpperCase()
     );
@@ -1429,6 +1441,28 @@ cancelDrag() {
     );
   }
 
+  showWeaponDetails(weapon) {
+    this.hoveredItemId = `weapon:${weapon.instanceId ?? weapon.id}`;
+    this.detailName.setText(weapon.displayName ?? weapon.name);
+    this.detailName.setColor(weapon.rarityColor ?? "#ffffff");
+    this.detailCategory.setText(`WEAPON · ${String(weapon.rarity ?? "Common").toUpperCase()}`);
+    const entries = weapon.getStatDisplayEntries?.() ?? [];
+    this.detailDescription.setText(entries.length
+      ? entries.map(entry => `${entry.label}: ${entry.value}`).join("\n")
+      : (weapon.description ?? "No weapon statistics available."));
+    const quality = Math.round(((weapon.variantSnapshot?.rarityQualityMultiplier ?? 1) - 1) * 100);
+    this.detailFootprint.setText(`Quality bonus: +${quality}% · Modules ${weapon.modules.length}/${weapon.moduleSlots.length}`);
+  }
+
+  clearWeaponDetails(weapon) {
+    if (this.hoveredItemId !== `weapon:${weapon.instanceId ?? weapon.id}`) return;
+    this.hoveredItemId = null;
+    this.detailName.setText("ITEM DETAILS").setColor("#ffffff");
+    this.detailCategory.setText("");
+    this.detailDescription.setText("Hover over an item or equipped weapon to inspect its statistics.");
+    this.detailFootprint.setText("");
+  }
+
   clearItemDetails(item) {
     if (this.hoveredItemId !== item.instanceId) {
       return;
@@ -1436,10 +1470,10 @@ cancelDrag() {
 
     this.hoveredItemId = null;
 
-    this.detailName.setText("ITEM DETAILS");
+    this.detailName.setText("ITEM DETAILS").setColor("#ffffff");
     this.detailCategory.setText("");
     this.detailDescription.setText(
-      "Hover over an item to inspect it."
+      "Hover over an item or equipped weapon to inspect its statistics."
     );
     this.detailFootprint.setText("");
   }
