@@ -1447,9 +1447,12 @@ cancelDrag() {
     this.detailName.setColor(weapon.rarityColor ?? "#ffffff");
     this.detailCategory.setText(`WEAPON · ${String(weapon.rarity ?? "Common").toUpperCase()}`);
     const entries = weapon.getStatDisplayEntries?.() ?? [];
-    this.detailDescription.setText(entries.length
+    const affixDescription = weapon.affix?.description
+      ? `${weapon.affix.description}\n\n`
+      : "";
+    this.detailDescription.setText(affixDescription + (entries.length
       ? entries.map(entry => `${entry.label}: ${entry.value}`).join("\n")
-      : (weapon.description ?? "No weapon statistics available."));
+      : (weapon.description ?? "No weapon statistics available.")));
     const quality = Math.round(((weapon.variantSnapshot?.rarityQualityMultiplier ?? 1) - 1) * 100);
     this.detailFootprint.setText(`Quality bonus: +${quality}% · Modules ${weapon.modules.length}/${weapon.moduleSlots.length}`);
   }

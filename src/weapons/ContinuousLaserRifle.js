@@ -104,17 +104,12 @@ export default class ContinuousLaserRifle extends Weapon {
     }
 
     if (this.fireMode?.isFiring) {
+      const damagePerTick = Number.isFinite(this.stats.damagePerTick)
+        ? Number(this.stats.damagePerTick.toFixed(2)).toString()
+        : "—";
       return {
         primary: `ENERGY: ${ammo} / ${capacity}`,
-        secondary: `BEAM ACTIVE · ${this.stats.damagePerTick} / TICK`,
-      };
-    }
-
-    if (this.fireMode?.lockedUntilRelease && this.fireMode?.isTriggerHeld) {
-      return {
-        primary: `ENERGY: ${ammo} / ${capacity}`,
-        secondary: "RELEASE FIRE TO CONTINUE",
-        warning: true,
+        secondary: `BEAM ACTIVE · ${damagePerTick} / TICK`,
       };
     }
 

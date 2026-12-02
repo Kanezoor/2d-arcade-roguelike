@@ -3,6 +3,7 @@ import {
   LASER_BLUEPRINT_PROFILES,
 } from "./LaserFamilyProfiles.js";
 import { LASER_STAT_ROLL_RANGES } from "./LaserStatRollRanges.js";
+import WeaponAffixResolver from "../affixes/WeaponAffixResolver.js";
 
 const SUPPORTED_LASER_BLUEPRINTS = new Set(Object.keys(LASER_STAT_ROLL_RANGES));
 
@@ -166,7 +167,7 @@ export default class WeaponVariantResolver {
     return hashWeaponSeed(`${String(seed)}|weapon|${weaponId}|${instanceKey}`);
   }
 
-  static roll(weaponId, seed = generateSecureWeaponSeed(), baseStats = null) {
+  static roll(weaponId, seed = generateSecureWeaponSeed(), baseStats = null, affixOptions = {}) {
     if (!this.supports(weaponId)) throw new Error(`Weapon variants are not configured for "${weaponId}".`);
     if (typeof seed !== "string" && !Number.isFinite(seed)) throw new TypeError("Weapon roll seed must be a string or finite number.");
 
@@ -189,15 +190,28 @@ export default class WeaponVariantResolver {
       generatedStats[field] = applyRarityToStat(rolled, range.direction, rarity.qualityMultiplier);
     }
     normalizeStats(generatedStats, weaponId);
+    const rolledStatsBeforeAffix = clone(generatedStats);
+    const affix = WeaponAffixResolver.roll(weaponId, random, {
+      rarity: rarity.id,
+      chanceBonus: affixOptions.affixChanceBonus ?? 0,
+      weightMultipliers: affixOptions.affixWeightMultipliers ?? {},
+      preferredAffixIds: affixOptions.preferredAffixIds ?? [],
+      forceAffixId: affixOptions.forceAffixId ?? null,
+    });
+    const finalStats = affix
+      ? normalizeStats(WeaponAffixResolver.apply(generatedStats, affix), weaponId)
+      : generatedStats;
 
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       weaponId,
       seed: normalizedSeed,
       rarity: rarity.id,
       rarityQualityMultiplier: rarity.qualityMultiplier,
       statRollMultipliers,
-      generatedStats,
+      rolledStatsBeforeAffix,
+      affix,
+      generatedStats: finalStats,
     };
   }
 
@@ -207,8 +221,11 @@ export default class WeaponVariantResolver {
 
     if (snapshot.schemaVersion === 1) return applyLegacySnapshot(baseStats, snapshot, weaponId);
 
-    // Persisted generated stats are authoritative. This prevents a future
-    // balance patch from silently rerolling or changing an already-owned item.
+    // Persisted generated stats are authoritative. For schema 3 they already
+    // include the rolled affix, so restoration never rerolls or reapplies it.
+    if (snapshot.schemaVersion !== 2 && snapshot.schemaVersion !== 3) {
+      throw new Error(`Unsupported weapon roll schema version "${snapshot.schemaVersion}".`);
+    }
     for (const key of Object.keys(baseStats)) {
       if (!Object.hasOwn(snapshot.generatedStats, key)) {
         throw new TypeError(`Weapon roll is missing generated statistic "${key}".`);
@@ -250,7 +267,7 @@ export default class WeaponVariantResolver {
       return true;
     }
 
-    if (snapshot.schemaVersion !== 2) throw new Error(`Unsupported weapon roll schema version "${snapshot.schemaVersion}".`);
+    if (snapshot.schemaVersion !== 2 && snapshot.schemaVersion !== 3) throw new Error(`Unsupported weapon roll schema version "${snapshot.schemaVersion}".`);
     if (!WEAPON_RARITIES.some(rarity => rarity.id === snapshot.rarity)) throw new TypeError("Weapon roll has an unknown rarity.");
     const rarityDefinition = WEAPON_RARITIES.find(rarity => rarity.id === snapshot.rarity);
     if (!Number.isFinite(snapshot.rarityQualityMultiplier) ||
@@ -277,6 +294,17 @@ export default class WeaponVariantResolver {
       if (typeof value !== "number" || !Number.isFinite(value)) {
         throw new TypeError(`Generated weapon statistic "${field}" must be finite.`);
       }
+    }
+    if (snapshot.schemaVersion === 3) {
+      if (!snapshot.rolledStatsBeforeAffix || typeof snapshot.rolledStatsBeforeAffix !== "object" || Array.isArray(snapshot.rolledStatsBeforeAffix)) {
+        throw new TypeError("Weapon roll schema 3 requires rolledStatsBeforeAffix.");
+      }
+      for (const [field, value] of Object.entries(snapshot.rolledStatsBeforeAffix)) {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+          throw new TypeError(`Pre-affix weapon statistic "${field}" must be finite.`);
+        }
+      }
+      WeaponAffixResolver.validateSnapshot(snapshot.affix ?? null, snapshot.weaponId);
     }
     return true;
   }

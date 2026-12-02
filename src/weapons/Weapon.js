@@ -17,6 +17,7 @@ export default class Weapon {
     this.instanceId = null;
     this.variantSeed = null;
     this.variantSnapshot = null;
+    this.affix = null;
     this.familyStats = {};
     this.uniqueStats = {};
     this.description = '';
@@ -48,6 +49,7 @@ export default class Weapon {
     this.stats = structuredClone(definition.stats);
     this.variantSnapshot = null;
     this.variantSeed = null;
+    this.affix = null;
     this.familyStats = {};
     this.uniqueStats = {};
     this.baseName = definition.name;
@@ -80,7 +82,12 @@ export default class Weapon {
       ? seedOrOptions
       : { ...maybeOptions, seed: seedOrOptions };
     const snapshot = options.snapshot ?? options.variantSnapshot ??
-      WeaponVariantResolver.roll(this.id, options.seed ?? options.variantSeed, this.baseStats);
+      WeaponVariantResolver.roll(this.id, options.seed ?? options.variantSeed, this.baseStats, {
+        affixChanceBonus: options.affixChanceBonus,
+        affixWeightMultipliers: options.affixWeightMultipliers,
+        preferredAffixIds: options.preferredAffixIds,
+        forceAffixId: options.forceAffixId,
+      });
     WeaponVariantResolver.validateSnapshot(snapshot, this.id);
 
     const previousMagazine = this.stats.magazineSize;
@@ -99,11 +106,12 @@ export default class Weapon {
     this.variantSnapshot = JSON.parse(JSON.stringify(snapshot));
     this.variantSeed = snapshot.seed;
     this.rarity = snapshot.rarity ?? this.rarity ?? "Common";
+    this.affix = snapshot.affix ? JSON.parse(JSON.stringify(snapshot.affix)) : null;
     this.instanceId = options.instanceId ?? `${this.id}-${snapshot.seed.toString(36)}`;
-    this.familyStats = snapshot.schemaVersion === 2
+    this.familyStats = snapshot.schemaVersion >= 2
       ? { ...snapshot.statRollMultipliers }
       : { ...(snapshot.familyModifiers ?? {}) };
-    this.uniqueStats = snapshot.schemaVersion === 2
+    this.uniqueStats = snapshot.schemaVersion >= 2
       ? { ...snapshot.generatedStats }
       : { ...(snapshot.blueprintModifiers ?? {}) };
     this.variantLabel = null;
@@ -112,7 +120,13 @@ export default class Weapon {
   }
 
   get displayName() {
-    return `${this.baseName} · ${this.rarity ?? "Common"}`;
+    let weaponName = this.baseName;
+    if (this.affix?.name) {
+      weaponName = this.affix.placement === "suffix"
+        ? `${weaponName} ${this.affix.name}`
+        : `${this.affix.name} ${weaponName}`;
+    }
+    return `${weaponName} · ${this.rarity ?? "Common"}`;
   }
 
   get rarityColor() {
@@ -167,6 +181,7 @@ export default class Weapon {
       seed: this.variantSeed,
       rarity: this.rarity,
       rarityQualityMultiplier: this.variantSnapshot.rarityQualityMultiplier ?? 1,
+      affix: this.affix ? JSON.parse(JSON.stringify(this.affix)) : null,
       statRollMultipliers: { ...this.variantSnapshot.statRollMultipliers },
       generatedStats: { ...this.variantSnapshot.generatedStats },
       currentStats: { ...this.stats },

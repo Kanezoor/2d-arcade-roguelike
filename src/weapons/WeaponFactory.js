@@ -33,6 +33,10 @@ export default class WeaponFactory {
         snapshot: options.variantSnapshot,
         seed: hasSeed ? options.variantSeed : undefined,
         instanceId: options.instanceId,
+        affixChanceBonus: options.affixChanceBonus,
+        affixWeightMultipliers: options.affixWeightMultipliers,
+        preferredAffixIds: options.preferredAffixIds,
+        forceAffixId: options.forceAffixId,
       });
     }
     return weapon;
