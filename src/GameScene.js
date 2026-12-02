@@ -106,6 +106,28 @@ export class GameScene extends Phaser.Scene {
       3
     );
 
+    // Temporary H.14.4.4 test modules for laser handling and startup tuning.
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.laserBeamWidthEnhancer),
+      1,
+      3
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.gyroscopicStabilizer),
+      3,
+      3
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.stabilizedWeaponMount),
+      5,
+      3
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.rapidIgnitionCoil),
+      7,
+      3
+    );
+
     this.bosses = this.add.group();
     this.roomManager = new RoomManager(this);
     this.player.initializeLaserWeaponVariants(this.roomManager.runState);

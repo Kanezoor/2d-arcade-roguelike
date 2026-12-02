@@ -347,15 +347,18 @@ export default class Player {
     let velocityX = 0;
     let velocityY = 0
 
+    const movementMultiplier = this.activeWeapon?.getCurrentMovementSpeedMultiplier?.() ?? 1;
+    const effectiveSpeed = this.speed * movementMultiplier;
+
     if (this.cursors.left.isDown)
-      velocityX -= this.speed;
+      velocityX -= effectiveSpeed;
     else if (this.cursors.right.isDown)
-      velocityX += this.speed;
+      velocityX += effectiveSpeed;
 
     if (this.cursors.up.isDown)
-      velocityY -= this.speed;
+      velocityY -= effectiveSpeed;
     else if (this.cursors.down.isDown)
-      velocityY += this.speed;
+      velocityY += effectiveSpeed;
 
     this.sprite.setVelocity(
       velocityX,

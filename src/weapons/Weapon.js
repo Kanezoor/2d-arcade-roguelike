@@ -86,13 +86,15 @@ export default class Weapon {
     const options = typeof seedOrOptions === "object" && seedOrOptions !== null
       ? seedOrOptions
       : { ...maybeOptions, seed: seedOrOptions };
-    const snapshot = options.snapshot ?? options.variantSnapshot ??
+    const generatedSnapshot = options.snapshot ?? options.variantSnapshot ??
       WeaponVariantResolver.roll(this.id, options.seed ?? options.variantSeed, this.baseStats, {
         affixChanceBonus: options.affixChanceBonus,
         affixWeightMultipliers: options.affixWeightMultipliers,
         preferredAffixIds: options.preferredAffixIds,
         forceAffixId: options.forceAffixId,
       });
+    WeaponVariantResolver.validateSnapshot(generatedSnapshot, this.id);
+    const snapshot = WeaponVariantResolver.migrateSnapshot(generatedSnapshot, this.baseStats, this.id);
     WeaponVariantResolver.validateSnapshot(snapshot, this.id);
 
     const previousMagazine = this.stats.magazineSize;
@@ -179,7 +181,12 @@ export default class Weapon {
   getStatDisplayEntries() {
     const s = this.id === "convergent_laser_cannon"
       ? (this.getEffectiveConvergentStats?.() ?? this.stats)
-      : this.stats;
+      : this.id === "continuous_laser_rifle"
+        ? (this.getEffectiveContinuousStats?.() ?? this.stats)
+        : this.stats;
+    const handling = this.weaponFamily === "laser"
+      ? this.getEffectiveLaserHandlingStats()
+      : null;
     const fixed = (value, digits = 1) => Number.isFinite(value) ? Number(value.toFixed(digits)).toString() : "—";
     const seconds = value => `${fixed(value / 1000, 2)} s`;
     const entriesByWeapon = {
@@ -193,6 +200,7 @@ export default class Weapon {
       ],
       continuous_laser_rifle: [
         ["Damage per tick", fixed(s.damagePerTick, 2)],
+        ["Startup delay", seconds(s.startupDelayMs)],
         ["Damage interval", `${fixed(s.damageIntervalMs, 0)} ms`],
         ["Energy capacity", `${fixed(s.magazineSize, 0)} charges`],
         ["Energy recovery", seconds(s.energyRechargeMs)],
@@ -209,6 +217,10 @@ export default class Weapon {
       ],
     };
     const entries = (entriesByWeapon[this.id] ?? []).map(([label, value]) => ({ label, value }));
+    if (handling) {
+      entries.push({ label: "Move speed while firing", value: `${fixed(handling.firingMovementMultiplier * 100, 0)}%` });
+      entries.push({ label: "Aim rotation", value: `${fixed(handling.aimRotationDegPerSecond, 0)}°/s` });
+    }
     if (this.enhancementLevel > 0) {
       entries.unshift({ label: "Enhancement", value: `+${this.enhancementLevel}` });
     }
@@ -428,6 +440,88 @@ export default class Weapon {
       targetX,
       targetY,
     );
+  }
+
+  /** Effective laser handling stats after installed modules are applied. */
+  getEffectiveLaserHandlingStats() {
+    const effective = {
+      firingMovementMultiplier: this.stats.firingMovementMultiplier ?? 1,
+      aimRotationDegPerSecond: this.stats.aimRotationDegPerSecond ?? 720,
+    };
+    for (const module of this.modules) {
+      module.modifyLaserHandlingStats?.(effective, this);
+    }
+    effective.firingMovementMultiplier = Phaser.Math.Clamp(
+      effective.firingMovementMultiplier,
+      0.4,
+      1,
+    );
+    effective.aimRotationDegPerSecond = Phaser.Math.Clamp(
+      effective.aimRotationDegPerSecond,
+      20,
+      900,
+    );
+    return effective;
+  }
+
+  getCurrentMovementSpeedMultiplier() {
+    if (this.weaponFamily !== "laser" || !this.fireMode?.isMovementRestricted) return 1;
+    return this.getEffectiveLaserHandlingStats().firingMovementMultiplier;
+  }
+
+  getCurrentAimRotationDegPerSecond() {
+    return this.getEffectiveLaserHandlingStats().aimRotationDegPerSecond;
+  }
+
+  /** Snap the tracking barrel to the cursor when a new firing action begins. */
+  beginAimTracking(pointer) {
+    this.trackedAimAngle = this.getAimAngle(pointer);
+    return this.trackedAimAngle;
+  }
+
+  /** Advance the laser barrel towards the cursor at its effective turn rate. */
+  getTrackedAimAngle(pointer) {
+    const targetAngle = this.getAimAngle(pointer);
+    if (!Number.isFinite(this.trackedAimAngle)) {
+      this.trackedAimAngle = targetAngle;
+      return this.trackedAimAngle;
+    }
+
+    const frameDelta = Math.max(0, Math.min(100,
+      this.scene.game?.loop?.delta ?? this.scene.time?.delta ?? (1000 / 60),
+    ));
+    const maximumStep = Phaser.Math.DegToRad
+      ? Phaser.Math.DegToRad(this.getCurrentAimRotationDegPerSecond() * frameDelta / 1000)
+      : this.getCurrentAimRotationDegPerSecond() * frameDelta / 1000 * Math.PI / 180;
+    const difference = Math.atan2(
+      Math.sin(targetAngle - this.trackedAimAngle),
+      Math.cos(targetAngle - this.trackedAimAngle),
+    );
+    const step = Phaser.Math.Clamp(difference, -maximumStep, maximumStep);
+    this.trackedAimAngle += step;
+    return this.trackedAimAngle;
+  }
+
+  endAimTracking() {
+    this.trackedAimAngle = null;
+  }
+
+  /** General laser modules may increase beam width independently of damage. */
+  getEffectiveLaserBeamWidthMultiplier() {
+    const effective = { beamWidthMultiplier: 1 };
+    for (const module of this.modules) {
+      module.modifyLaserBeamStats?.(effective, this);
+    }
+    return Phaser.Math.Clamp(effective.beamWidthMultiplier, 0.5, 3);
+  }
+
+  /** Scale visible and collision width from actual damage relative to blueprint output. */
+  getDamageScaledBeamWidth(baseWidth, damage, referenceDamage, extraMultiplier = 1) {
+    const baseline = Math.max(0.001, Number(referenceDamage) || 1);
+    const actual = Math.max(0, Number(damage) || 0);
+    const damageScale = Math.sqrt(actual / baseline);
+    const width = baseWidth * damageScale * this.getEffectiveLaserBeamWidthMultiplier() * extraMultiplier;
+    return Phaser.Math.Clamp(width, Math.max(0.75, baseWidth * 0.45), Math.max(baseWidth * 0.45, baseWidth * 3));
   }
 
   createProjectile({

@@ -2,13 +2,15 @@ import DamageContext from "../combat/DamageContext.js";
 import DamageSystem from "../combat/DamageSystem.js";
 import DamageType from "../combat/DamageType.js";
 import { getBeamEndPoint } from "./Beam.js";
+import { lineIntersectsExpandedBounds } from "./BeamGeometry.js";
 
 /** One-shot high-energy laser pulse, clipped by the first projectile-blocking obstacle. */
 export default class ChargedLaserBeam {
-  constructor(scene, owner, stats) {
+  constructor(scene, owner, stats, weapon = null) {
     this.scene = scene;
     this.owner = owner;
     this.stats = stats;
+    this.weapon = weapon;
     this.graphics = scene.add.graphics().setDepth(850);
     this.flashEvent = null;
   }
@@ -26,20 +28,29 @@ export default class ChargedLaserBeam {
     this.graphics.clear();
   }
 
-  updateCharge(pointer, chargeRatio) {
+  updateCharge(pointer, chargeRatio, aimAngle = null) {
     this.graphics.clear();
     if (!pointer) return;
 
     const originX = this.owner.sprite.x;
     const originY = this.owner.sprite.y;
     const target = this.getPointerWorld(pointer);
-    const angle = Phaser.Math.Angle.Between(originX, originY, target.x, target.y);
+    const angle = Number.isFinite(aimAngle)
+      ? aimAngle
+      : Phaser.Math.Angle.Between(originX, originY, target.x, target.y);
     const overcharging = chargeRatio > 1;
     const intensity = Phaser.Math.Clamp(chargeRatio, 0, 1.5) / 1.5;
     const distance = Math.min(150, Phaser.Math.Distance.Between(originX, originY, target.x, target.y));
     const color = overcharging ? 0xff5a36 : 0x37d9ff;
 
-    this.graphics.lineStyle(2 + intensity * 3, color, 0.18 + intensity * 0.5);
+    const previewDamage = this.stats.damageMin + (this.stats.damageMax - this.stats.damageMin) * Math.min(1, intensity * 1.5);
+    const weapon = this.weapon ?? this.owner.activeWeapon;
+    const previewWidth = weapon?.getDamageScaledBeamWidth?.(
+      this.stats.beamWidth,
+      previewDamage,
+      weapon?.baseStats?.damageMax ?? this.stats.damageMax,
+    ) ?? this.stats.beamWidth;
+    this.graphics.lineStyle(Math.min(previewWidth, this.stats.beamWidth * 1.8), color, 0.18 + intensity * 0.5);
     this.graphics.beginPath();
     this.graphics.moveTo(originX, originY);
     this.graphics.lineTo(originX + Math.cos(angle) * distance, originY + Math.sin(angle) * distance);
@@ -53,11 +64,12 @@ export default class ChargedLaserBeam {
     this.graphics.clear();
   }
 
-  fire(angle, damage, knockbackStrength) {
+  fire(angle, damage, knockbackStrength, beamWidth = this.stats.beamWidth) {
     const startX = this.owner.sprite.x;
     const startY = this.owner.sprite.y;
     const obstacles = this.scene.roomManager?.roomEnvironment?.getGameObjects?.() ?? [];
-    const beamEnd = getBeamEndPoint(startX, startY, angle, this.stats.range, obstacles);
+    const width = Math.max(0.75, beamWidth);
+    const beamEnd = getBeamEndPoint(startX, startY, angle, this.stats.range, obstacles, width / 2);
     const line = new Phaser.Geom.Line(startX, startY, beamEnd.x, beamEnd.y);
 
     if (beamEnd.blockingObject?.environmentalObject?.destructible) {
@@ -73,7 +85,7 @@ export default class ChargedLaserBeam {
 
     this.scene.enemies?.getChildren?.().forEach(enemySprite => {
       if (!enemySprite.active || !enemySprite.enemy || enemySprite.enemy.isDead) return;
-      if (!Phaser.Geom.Intersects.LineToRectangle(line, enemySprite.getBounds())) return;
+      if (!lineIntersectsExpandedBounds(line, enemySprite.getBounds(), width / 2)) return;
 
       DamageSystem.apply(new DamageContext({
         source: this,
@@ -88,7 +100,7 @@ export default class ChargedLaserBeam {
 
     this.scene.bosses?.getChildren?.().forEach(bossSprite => {
       if (!bossSprite.active || !bossSprite.boss || bossSprite.boss.isDead) return;
-      if (!Phaser.Geom.Intersects.LineToRectangle(line, bossSprite.getBounds())) return;
+      if (!lineIntersectsExpandedBounds(line, bossSprite.getBounds(), width / 2)) return;
 
       DamageSystem.apply(new DamageContext({
         source: this,
@@ -102,12 +114,12 @@ export default class ChargedLaserBeam {
     });
 
     this.graphics.clear();
-    this.graphics.lineStyle(this.stats.beamWidth, 0x20dfff, 0.88);
+    this.graphics.lineStyle(width, 0x20dfff, 0.88);
     this.graphics.beginPath();
     this.graphics.moveTo(startX, startY);
     this.graphics.lineTo(beamEnd.x, beamEnd.y);
     this.graphics.strokePath();
-    this.graphics.lineStyle(Math.max(2, this.stats.beamWidth * 0.28), 0xffffff, 0.95);
+    this.graphics.lineStyle(Math.max(2, width * 0.28), 0xffffff, 0.95);
     this.graphics.beginPath();
     this.graphics.moveTo(startX, startY);
     this.graphics.lineTo(beamEnd.x, beamEnd.y);

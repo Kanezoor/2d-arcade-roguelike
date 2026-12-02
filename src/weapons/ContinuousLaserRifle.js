@@ -15,6 +15,16 @@ export default class ContinuousLaserRifle extends Weapon {
     this.lastEnergyRecoveryUpdate = this.scene.time.now;
   }
 
+  getEffectiveContinuousStats() {
+    const effective = { ...this.stats };
+    for (const module of this.modules) {
+      module.modifyContinuousStats?.(effective, this);
+    }
+    effective.startupDelayMs = Phaser.Math.Clamp(effective.startupDelayMs ?? 1500, 100, 4000);
+    effective.damageIntervalMs = Math.max(40, effective.damageIntervalMs);
+    return effective;
+  }
+
   setManualEnergyReload(enabled) {
     const next = Boolean(enabled);
     if (next === this.manualEnergyReload) return;
@@ -99,6 +109,17 @@ export default class ContinuousLaserRifle extends Weapon {
       return {
         primary: `ENERGY CELL: ${ammo} / ${capacity}`,
         secondary: `SWAPPING · ${(remaining / 1000).toFixed(1)}s`,
+        warning: true,
+      };
+    }
+
+    if (this.fireMode?.isStarting) {
+      const startup = this.getEffectiveContinuousStats().startupDelayMs;
+      const elapsed = Math.max(0, this.scene.time.now - this.fireMode.startupStartedAt);
+      const percent = Math.min(100, Math.round((elapsed / startup) * 100));
+      return {
+        primary: `ENERGY: ${ammo} / ${capacity}`,
+        secondary: `IGNITION · ${percent}%`,
         warning: true,
       };
     }

@@ -15,6 +15,10 @@ const continuousLaserRifle = {
     beamWidth: 9,
     beamColor: 0x38d9ff,
     accuracy: 1,
+    // Common rolls resolve to approximately 1.0–2.0 seconds before rarity.
+    startupDelayMs: 1500,
+    firingMovementMultiplier: 0.90,
+    aimRotationDegPerSecond: 240,
   },
   slots: 2,
   fireMode: "continuousBeam",

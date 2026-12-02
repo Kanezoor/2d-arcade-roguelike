@@ -1,13 +1,14 @@
 import DamageContext from "../combat/DamageContext.js";
 import DamageSystem from "../combat/DamageSystem.js";
 import DamageType from "../combat/DamageType.js";
+import { lineIntersectsExpandedBounds } from "./BeamGeometry.js";
 
-function rayBoundsDistance(originX, originY, directionX, directionY, maxDistance, bounds) {
+function rayBoundsDistance(originX, originY, directionX, directionY, maxDistance, bounds, padding = 0) {
   let minimum = 0;
   let maximum = maxDistance;
   const axes = [
-    { origin: originX, direction: directionX, min: bounds.x, max: bounds.x + bounds.width },
-    { origin: originY, direction: directionY, min: bounds.y, max: bounds.y + bounds.height },
+    { origin: originX, direction: directionX, min: bounds.x - padding, max: bounds.x + bounds.width + padding },
+    { origin: originY, direction: directionY, min: bounds.y - padding, max: bounds.y + bounds.height + padding },
   ];
 
   for (const axis of axes) {
@@ -28,7 +29,7 @@ function rayBoundsDistance(originX, originY, directionX, directionY, maxDistance
 }
 
 /** Returns the first point where a beam reaches any blocking environment object. */
-export function getBeamEndPoint(startX, startY, angle, range, obstacles = []) {
+export function getBeamEndPoint(startX, startY, angle, range, obstacles = [], beamRadius = 0) {
   const directionX = Math.cos(angle);
   const directionY = Math.sin(angle);
   let nearestDistance = range;
@@ -38,7 +39,7 @@ export function getBeamEndPoint(startX, startY, angle, range, obstacles = []) {
     if (!obstacle || obstacle.active === false || !obstacle.environmentalObject?.blocksProjectiles ||
         typeof obstacle.getBounds !== "function") continue;
     const distance = rayBoundsDistance(
-      startX, startY, directionX, directionY, range, obstacle.getBounds()
+      startX, startY, directionX, directionY, range, obstacle.getBounds(), Math.max(0, beamRadius)
     );
     if (distance !== null && distance > 2 && distance < nearestDistance) {
       nearestDistance = distance;
@@ -79,7 +80,25 @@ export default class Beam {
     this.graphics.clear();
   }
 
-  update(pointer, { damageEnabled = true } = {}) {
+  drawStartup(angle, progress = 0) {
+    if (!Number.isFinite(angle)) return;
+    this.graphics.clear();
+    const startX = this.owner.sprite.x;
+    const startY = this.owner.sprite.y;
+    const intensity = Math.max(0, Math.min(1, progress));
+    const distance = 55 + intensity * 65;
+    const endX = startX + Math.cos(angle) * distance;
+    const endY = startY + Math.sin(angle) * distance;
+    this.graphics.lineStyle(1 + intensity * 2, this.beamColor, 0.12 + intensity * 0.38);
+    this.graphics.beginPath();
+    this.graphics.moveTo(startX, startY);
+    this.graphics.lineTo(endX, endY);
+    this.graphics.strokePath();
+    this.graphics.lineStyle(1.5 + intensity * 2, this.beamColor, 0.25 + intensity * 0.65);
+    this.graphics.strokeCircle(endX, endY, 3 + intensity * 5);
+  }
+
+  update(pointer, { damageEnabled = true, aimAngle = null, beamWidth = null } = {}) {
     if (!this.active) {
       return;
     }
@@ -89,15 +108,13 @@ export default class Beam {
     const startX = this.owner.sprite.x;
     const startY = this.owner.sprite.y;
 
-    const angle = Phaser.Math.Angle.Between(
-      startX,
-      startY,
-      pointer.worldX,
-      pointer.worldY
-    );
+    const angle = Number.isFinite(aimAngle)
+      ? aimAngle
+      : Phaser.Math.Angle.Between(startX, startY, pointer.worldX, pointer.worldY);
+    const currentWidth = Number.isFinite(beamWidth) ? Math.max(0.75, beamWidth) : this.beamWidth;
 
     const environmentObjects = this.scene.roomManager?.roomEnvironment?.getGameObjects?.() ?? [];
-    const beamEnd = getBeamEndPoint(startX, startY, angle, this.range, environmentObjects);
+    const beamEnd = getBeamEndPoint(startX, startY, angle, this.range, environmentObjects, currentWidth / 2);
     const endX = beamEnd.x;
     const endY = beamEnd.y;
 
@@ -119,7 +136,7 @@ export default class Beam {
     }
 
     this.graphics.lineStyle(
-      this.beamWidth,
+      currentWidth,
       this.beamColor,
       1
     );
@@ -137,12 +154,12 @@ export default class Beam {
     );
 
     if (damageEnabled) {
-      this.checkEnemyCollisions(beamLine);
-      this.checkBossCollisions(beamLine);
+      this.checkEnemyCollisions(beamLine, currentWidth / 2);
+      this.checkBossCollisions(beamLine, currentWidth / 2);
     }
   }
 
-  checkEnemyCollisions(beamLine) {
+  checkEnemyCollisions(beamLine, padding = this.beamWidth / 2) {
     const now = this.scene.time.now;
 
     this.scene.enemies.getChildren().forEach(enemySprite => {
@@ -152,7 +169,7 @@ export default class Beam {
 
       const bounds = enemySprite.getBounds();
 
-      if (!Phaser.Geom.Intersects.LineToRectangle(beamLine, bounds)) {
+      if (!lineIntersectsExpandedBounds(beamLine, bounds, padding)) {
         return;
       }
 
@@ -178,7 +195,7 @@ export default class Beam {
     })
   }
 
-  checkBossCollisions(beamLine) {
+  checkBossCollisions(beamLine, padding = this.beamWidth / 2) {
     const now = this.scene.time.now;
 
     this.scene.bosses.getChildren().forEach(bossSprite => {
@@ -194,7 +211,7 @@ export default class Beam {
 
       const bounds = bossSprite.getBounds();
 
-      if (!Phaser.Geom.Intersects.LineToRectangle(beamLine, bounds)) {
+      if (!lineIntersectsExpandedBounds(beamLine, bounds, padding)) {
         return;
       }
 

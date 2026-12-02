@@ -4,11 +4,16 @@ import ChargedLaserBeam from "../../entities/ChargedLaserBeam.js";
 export default class ChargedBeamFireMode extends FireMode {
   constructor(weapon) {
     super(weapon);
-    this.beam = new ChargedLaserBeam(this.scene, this.owner, weapon.stats);
+    this.beam = new ChargedLaserBeam(this.scene, this.owner, weapon.stats, weapon);
     this.isCharging = false;
     this.chargeStartedAt = 0;
     this.lastPointer = null;
     this.triggerLocked = false;
+    this.currentAimAngle = null;
+  }
+
+  get isMovementRestricted() {
+    return this.isCharging;
   }
 
   shoot(pointer, triggerStarted = false) {
@@ -16,6 +21,7 @@ export default class ChargedBeamFireMode extends FireMode {
     if (triggerStarted && !this.isCharging && !this.triggerLocked && this.weapon.canBeginCharge()) {
       this.isCharging = true;
       this.chargeStartedAt = this.scene.time.now;
+      this.currentAimAngle = this.weapon.beginAimTracking(pointer);
       this.beam.beginCharge();
     }
   }
@@ -38,7 +44,8 @@ export default class ChargedBeamFireMode extends FireMode {
     if (!this.isCharging) return;
 
     const elapsed = this.getChargeElapsed();
-    this.beam.updateCharge(this.lastPointer, this.getChargeRatio());
+    this.currentAimAngle = this.weapon.getTrackedAimAngle(this.lastPointer);
+    this.beam.updateCharge(this.lastPointer, this.getChargeRatio(), this.currentAimAngle);
 
     const autoDischargeAt = this.weapon.stats.maxChargeMs + this.weapon.stats.overchargeWindowMs;
     if (elapsed >= autoDischargeAt) {
@@ -78,12 +85,21 @@ export default class ChargedBeamFireMode extends FireMode {
     const knockbackRatio = Math.min(1, normalRatio + overchargeRatio * 0.5);
     const knockback = this.weapon.stats.knockbackMin +
       (this.weapon.stats.knockbackMax - this.weapon.stats.knockbackMin) * knockbackRatio;
-    const angle = this.weapon.getAimAngle(this.lastPointer);
+    const angle = Number.isFinite(this.currentAimAngle)
+      ? this.currentAimAngle
+      : this.weapon.getAimAngle(this.lastPointer);
+    const beamWidth = this.weapon.getDamageScaledBeamWidth(
+      this.weapon.stats.beamWidth,
+      damage,
+      this.weapon.baseStats?.damageMax ?? this.weapon.stats.damageMax,
+    );
 
     this.isCharging = false;
     this.triggerLocked = true;
     this.beam.stopChargeVisual();
-    this.beam.fire(angle, damage, knockback);
+    this.beam.fire(angle, damage, knockback, beamWidth);
+    this.currentAimAngle = null;
+    this.weapon.endAimTracking?.();
     this.weapon.nextFire = this.scene.time.now + this.weapon.stats.fireCooldownMs;
 
     if (automaticOvercharge) {
@@ -97,6 +113,8 @@ export default class ChargedBeamFireMode extends FireMode {
 
   cancelCharge() {
     this.isCharging = false;
+    this.currentAimAngle = null;
+    this.weapon.endAimTracking?.();
     this.beam.stopChargeVisual();
   }
 

@@ -1,6 +1,8 @@
 import DamageContext from "../combat/DamageContext.js";
 import DamageSystem from "../combat/DamageSystem.js";
 import DamageType from "../combat/DamageType.js";
+import { lineIntersectsExpandedBounds } from "./BeamGeometry.js";
+export { lineIntersectsExpandedBounds } from "./BeamGeometry.js";
 
 const EPSILON = 1e-8;
 
@@ -29,7 +31,7 @@ function getGeometry(instance) {
 }
 
 /** Exact ray intersection against the same local rectangle/circle/ellipse geometry used by room clearance. */
-export function rayIntersectEnvironmentalObject(origin, direction, maxDistance, instance, minDistance = 2) {
+export function rayIntersectEnvironmentalObject(origin, direction, maxDistance, instance, minDistance = 2, padding = 0) {
   const runtime = instance?.runtimeData;
   const geometry = getGeometry(instance);
   if (!geometry || !runtime?.blocksProjectiles || runtime.collisionMode === "none" || instance.gameObject?.active === false) {
@@ -49,8 +51,8 @@ export function rayIntersectEnvironmentalObject(origin, direction, maxDistance, 
   let localNormal = null;
 
   if (geometry.shape === "circle" || geometry.shape === "ellipse") {
-    const radiusX = (geometry.shape === "circle" ? Math.min(geometry.width, geometry.height) : geometry.width) / 2;
-    const radiusY = (geometry.shape === "circle" ? Math.min(geometry.width, geometry.height) : geometry.height) / 2;
+    const radiusX = (geometry.shape === "circle" ? Math.min(geometry.width, geometry.height) : geometry.width) / 2 + Math.max(0, padding);
+    const radiusY = (geometry.shape === "circle" ? Math.min(geometry.width, geometry.height) : geometry.height) / 2 + Math.max(0, padding);
     const ox = localOrigin.x / radiusX;
     const oy = localOrigin.y / radiusY;
     const dx = localDirection.x / radiusX;
@@ -69,8 +71,8 @@ export function rayIntersectEnvironmentalObject(origin, direction, maxDistance, 
     const hitY = localOrigin.y + localDirection.y * distance;
     localNormal = normalize(hitX / (radiusX * radiusX), hitY / (radiusY * radiusY));
   } else {
-    const halfWidth = geometry.width / 2;
-    const halfHeight = geometry.height / 2;
+    const halfWidth = geometry.width / 2 + Math.max(0, padding);
+    const halfHeight = geometry.height / 2 + Math.max(0, padding);
     let tMin = -Infinity;
     let tMax = Infinity;
     let entryNormal = null;
@@ -127,11 +129,11 @@ export function rayIntersectEnvironmentalObject(origin, direction, maxDistance, 
   };
 }
 
-export function findNearestEnvironmentalHit(origin, direction, maxDistance, instances, ignoredInstance = null) {
+export function findNearestEnvironmentalHit(origin, direction, maxDistance, instances, ignoredInstance = null, padding = 0) {
   let nearest = null;
   for (const instance of instances ?? []) {
     if (instance === ignoredInstance) continue;
-    const hit = rayIntersectEnvironmentalObject(origin, direction, maxDistance, instance);
+    const hit = rayIntersectEnvironmentalObject(origin, direction, maxDistance, instance, 2, padding);
     if (hit && (!nearest || hit.distance < nearest.distance)) nearest = hit;
   }
   return nearest;
@@ -141,6 +143,7 @@ export function findNearestEnvironmentalHit(origin, direction, maxDistance, inst
 export function traceConvergentRay(origin, angle, range, instances, {
   maxReflections = 0,
   damageRetention = 0.7,
+  beamRadius = 0,
 } = {}) {
   let direction = { x: Math.cos(angle), y: Math.sin(angle) };
   let currentOrigin = { x: origin.x, y: origin.y };
@@ -151,7 +154,7 @@ export function traceConvergentRay(origin, angle, range, instances, {
   const reflectionLimit = Math.max(0, Math.min(5, Math.floor(maxReflections)));
 
   for (let reflectionIndex = 0; reflectionIndex <= reflectionLimit && remaining > 4; reflectionIndex++) {
-    const hit = findNearestEnvironmentalHit(currentOrigin, direction, remaining, instances, ignoredInstance);
+    const hit = findNearestEnvironmentalHit(currentOrigin, direction, remaining, instances, ignoredInstance, beamRadius);
     const distance = hit?.distance ?? remaining;
     const end = hit?.point ?? {
       x: currentOrigin.x + direction.x * remaining,
@@ -180,51 +183,6 @@ export function traceConvergentRay(origin, angle, range, instances, {
     retention *= Phaser.Math.Clamp(damageRetention, 0.1, 1);
   }
   return segments;
-}
-
-/**
- * Segment-vs-AABB test with the bounds expanded by the visible beam radius.
- *
- * Do not pass a plain { x, y, width, height } object to Phaser's
- * LineToRectangle: Phaser 3.60 reads rect.right and rect.bottom. Using a
- * local slab test keeps this hit test explicit and independent of Phaser's
- * Rectangle getters while preserving world-space sprite bounds.
- */
-export function lineIntersectsExpandedBounds(line, bounds, padding = 0) {
-  if (!line || !bounds) return false;
-
-  const x = Number(bounds.x);
-  const y = Number(bounds.y);
-  const width = Number(bounds.width ?? (Number(bounds.right) - x));
-  const height = Number(bounds.height ?? (Number(bounds.bottom) - y));
-  const expand = Math.max(0, Number(padding) || 0);
-  const values = [line.x1, line.y1, line.x2, line.y2, x, y, width, height];
-  if (!values.every(Number.isFinite) || width < 0 || height < 0) return false;
-
-  const minX = x - expand;
-  const maxX = x + width + expand;
-  const minY = y - expand;
-  const maxY = y + height + expand;
-  const dx = line.x2 - line.x1;
-  const dy = line.y2 - line.y1;
-  let tMin = 0;
-  let tMax = 1;
-
-  const clipAxis = (origin, direction, minimum, maximum) => {
-    if (Math.abs(direction) <= EPSILON) {
-      return origin >= minimum && origin <= maximum;
-    }
-    let first = (minimum - origin) / direction;
-    let second = (maximum - origin) / direction;
-    if (first > second) [first, second] = [second, first];
-    tMin = Math.max(tMin, first);
-    tMax = Math.min(tMax, second);
-    return tMin <= tMax;
-  };
-
-  return clipAxis(line.x1, dx, minX, maxX) &&
-    clipAxis(line.y1, dy, minY, maxY) &&
-    tMax >= 0 && tMin <= 1;
 }
 
 function drawSegment(graphics, segment, width, color, alpha = 1) {
@@ -268,7 +226,7 @@ export default class ConvergentLaserBeam {
     this.graphics.clear();
   }
 
-  getAim(pointer) {
+  getAim(pointer, trackedAimAngle = null) {
     const targetX = Number.isFinite(pointer?.worldX) ? pointer.worldX : pointer?.x;
     const targetY = Number.isFinite(pointer?.worldY) ? pointer.worldY : pointer?.y;
     if (!Number.isFinite(targetX) || !Number.isFinite(targetY)) {
@@ -276,12 +234,14 @@ export default class ConvergentLaserBeam {
     }
     const startX = this.owner.sprite.x;
     const startY = this.owner.sprite.y;
-    const angle = Phaser.Math.Angle.Between(startX, startY, targetX, targetY);
+    const angle = Number.isFinite(trackedAimAngle)
+      ? trackedAimAngle
+      : Phaser.Math.Angle.Between(startX, startY, targetX, targetY);
     return { angle, targetX, targetY };
   }
 
-  getAssemblyPaths(pointer, elapsedMs, stats) {
-    const { angle } = this.getAim(pointer);
+  getAssemblyPaths(pointer, elapsedMs, stats, trackedAimAngle = null) {
+    const { angle } = this.getAim(pointer, trackedAimAngle);
     const forward = { x: Math.cos(angle), y: Math.sin(angle) };
     const perpendicular = { x: -forward.y, y: forward.x };
     const muzzleDistance = stats.muzzleOffset;
@@ -320,6 +280,7 @@ export default class ConvergentLaserBeam {
           origin: sourceAt(index),
           angle: angle + offset * Math.PI / 180,
           damage: stats.assemblyRayDamage,
+          referenceDamageKey: "assemblyRayDamage",
           width: stats.assemblyBeamWidth,
           color: stats.beamColor,
         })),
@@ -338,6 +299,7 @@ export default class ConvergentLaserBeam {
             origin: lens,
             angle,
             damage: stats.innerFocusedDamage,
+            referenceDamageKey: "innerFocusedDamage",
             width: stats.innerFocusedBeamWidth,
             color: stats.beamColor,
           },
@@ -346,6 +308,7 @@ export default class ConvergentLaserBeam {
             origin: sourceAt(0),
             angle: angle - outerOffset * Math.PI / 180,
             damage: stats.assemblyRayDamage,
+            referenceDamageKey: "assemblyRayDamage",
             width: stats.assemblyBeamWidth,
             color: stats.beamColor,
           },
@@ -354,6 +317,7 @@ export default class ConvergentLaserBeam {
             origin: sourceAt(3),
             angle: angle + outerOffset * Math.PI / 180,
             damage: stats.assemblyRayDamage,
+            referenceDamageKey: "assemblyRayDamage",
             width: stats.assemblyBeamWidth,
             color: stats.beamColor,
           },
@@ -370,16 +334,17 @@ export default class ConvergentLaserBeam {
         origin: lens,
         angle,
         damage: stats.focusedDamagePerTick,
+        referenceDamageKey: "focusedDamagePerTick",
         width: stats.finalBeamWidth,
         color: stats.beamColor,
       }],
     };
   }
 
-  update(pointer, elapsedMs, stats, { damageEnabled = false, powerMultiplier = 1 } = {}) {
+  update(pointer, elapsedMs, stats, { damageEnabled = false, powerMultiplier = 1, aimAngle = null } = {}) {
     if (!this.active || !pointer) return;
     this.graphics.clear();
-    const assembly = this.getAssemblyPaths(pointer, elapsedMs, stats);
+    const assembly = this.getAssemblyPaths(pointer, elapsedMs, stats, aimAngle);
     this.lastRayCount = assembly.paths.length;
     this.lastStage = assembly.stage;
     const instances = this.scene.roomManager?.roomEnvironment?.objects ?? [];
@@ -387,11 +352,21 @@ export default class ConvergentLaserBeam {
     const obstacleDamage = new Map();
 
     for (const path of assembly.paths) {
+      const referenceDamage = this.weapon.baseStats?.[path.referenceDamageKey] ?? path.damage;
+      const width = Math.min(
+        stats.maxVisualBeamWidth,
+        this.weapon.getDamageScaledBeamWidth(
+          path.width,
+          path.damage,
+          referenceDamage,
+          stats.beamWidthMultiplier * (1 + (powerMultiplier - 1) * stats.ammoWidthScaling),
+        ),
+      );
       const segments = traceConvergentRay(path.origin, path.angle, stats.range, instances, {
         maxReflections: stats.maxReflections,
         damageRetention: stats.refractionDamageRetention,
+        beamRadius: width / 2,
       });
-      const width = Math.min(stats.maxVisualBeamWidth, path.width * stats.beamWidthMultiplier * (1 + (powerMultiplier - 1) * stats.ammoWidthScaling));
       for (const segment of segments) {
         drawSegment(this.graphics, segment, width, path.color, 0.86);
         if (!damageEnabled) continue;

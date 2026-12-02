@@ -1,5 +1,41 @@
 
 export const ITEM_DEFINITIONS = {
+  laserBeamWidthEnhancer: {
+    id: 'laserBeamWidthEnhancer',
+    name: 'Beam Width Enhancer',
+    description: 'Increases the visual and collision width of laser beams by 25%.',
+    category: 'weaponModule',
+    moduleId: 'laserBeamWidthEnhancer',
+    footprint: [[0, 0]],
+  },
+
+  gyroscopicStabilizer: {
+    id: 'gyroscopicStabilizer',
+    name: 'Gyroscopic Stabilizer',
+    description: 'Increases laser barrel rotation speed by 35% while firing.',
+    category: 'weaponModule',
+    moduleId: 'gyroscopicStabilizer',
+    footprint: [[0, 0]],
+  },
+
+  stabilizedWeaponMount: {
+    id: 'stabilizedWeaponMount',
+    name: 'Stabilized Weapon Mount',
+    description: 'Reduces the movement penalty while actively using a laser.',
+    category: 'weaponModule',
+    moduleId: 'stabilizedWeaponMount',
+    footprint: [[0, 0]],
+  },
+
+  rapidIgnitionCoil: {
+    id: 'rapidIgnitionCoil',
+    name: 'Rapid Ignition Coil',
+    description: 'Reduces Continuous Laser Rifle startup delay by 35%.',
+    category: 'weaponModule',
+    moduleId: 'rapidIgnitionCoil',
+    footprint: [[0, 0]],
+  },
+
   manualEnergyCell: {
     id: 'manualEnergyCell',
     name: 'Manual Energy Cell',

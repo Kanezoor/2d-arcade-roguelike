@@ -38,6 +38,8 @@ const convergentLaserCannon = {
     // The refraction module raises these limits. Without it, rays stop at cover.
     maxReflections: 0,
     refractionDamageRetention: 0.68,
+    firingMovementMultiplier: 0.60,
+    aimRotationDegPerSecond: 90,
   },
   slots: 6,
   fireMode: "convergentBeam",

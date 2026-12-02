@@ -20,6 +20,8 @@ const chargedLaserCannon = {
     knockbackMin: 120,
     knockbackMax: 850,
     beamWidth: 13,
+    firingMovementMultiplier: 0.75,
+    aimRotationDegPerSecond: 150,
   },
   slots: 2,
   fireMode: "chargedBeam",

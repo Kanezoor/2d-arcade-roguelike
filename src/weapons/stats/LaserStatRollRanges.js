@@ -19,6 +19,8 @@ export const LASER_STAT_ROLL_RANGES = Object.freeze({
     knockbackMin: { min: 0.86, max: 1.18, direction: "higher" },
     knockbackMax: { min: 0.86, max: 1.18, direction: "higher" },
     beamWidth: { min: 0.88, max: 1.16, direction: "higher" },
+    firingMovementMultiplier: { min: 0.90, max: 1.10, direction: "higher" },
+    aimRotationDegPerSecond: { min: 0.88, max: 1.14, direction: "higher" },
   },
   continuous_laser_rifle: {
     damagePerTick: { min: 0.84, max: 1.18, direction: "higher" },
@@ -28,6 +30,9 @@ export const LASER_STAT_ROLL_RANGES = Object.freeze({
     energyRechargeMs: { min: 0.86, max: 1.16, direction: "lower" },
     manualEnergyReloadMs: { min: 0.86, max: 1.16, direction: "lower" },
     beamWidth: { min: 0.86, max: 1.18, direction: "higher" },
+    startupDelayMs: { min: 0.67, max: 1.33, direction: "lower" },
+    firingMovementMultiplier: { min: 0.92, max: 1.04, direction: "higher" },
+    aimRotationDegPerSecond: { min: 0.90, max: 1.12, direction: "higher" },
   },
   convergent_laser_cannon: {
     magazineSize: { min: 0.86, max: 1.18, direction: "higher" },
@@ -50,5 +55,7 @@ export const LASER_STAT_ROLL_RANGES = Object.freeze({
     maxVisualBeamWidth: { min: 0.90, max: 1.18, direction: "higher" },
     beamWidthMultiplier: { min: 0.90, max: 1.18, direction: "higher" },
     refractionDamageRetention: { min: 0.86, max: 1.16, direction: "higher" },
+    firingMovementMultiplier: { min: 0.88, max: 1.12, direction: "higher" },
+    aimRotationDegPerSecond: { min: 0.88, max: 1.14, direction: "higher" },
   },
 });

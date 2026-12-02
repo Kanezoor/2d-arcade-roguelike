@@ -76,6 +76,15 @@ function normalizeStats(stats, weaponId) {
   if (Number.isFinite(stats.damageIntervalMs)) stats.damageIntervalMs = Math.max(40, stats.damageIntervalMs);
   if (Number.isFinite(stats.energyRechargeMs)) stats.energyRechargeMs = Math.max(500, stats.energyRechargeMs);
   if (Number.isFinite(stats.manualEnergyReloadMs)) stats.manualEnergyReloadMs = Math.max(250, stats.manualEnergyReloadMs);
+  if (Number.isFinite(stats.firingMovementMultiplier)) {
+    stats.firingMovementMultiplier = Math.min(1, Math.max(0.4, stats.firingMovementMultiplier));
+  }
+  if (Number.isFinite(stats.aimRotationDegPerSecond)) {
+    stats.aimRotationDegPerSecond = Math.min(900, Math.max(20, stats.aimRotationDegPerSecond));
+  }
+  if (Number.isFinite(stats.startupDelayMs)) {
+    stats.startupDelayMs = Math.min(4000, Math.max(100, stats.startupDelayMs));
+  }
 
   if (weaponId === "charged_laser_cannon") {
     stats.minimumChargeMs = Math.max(30, Math.min(stats.minimumChargeMs, stats.maxChargeMs));
@@ -207,7 +216,7 @@ export default class WeaponVariantResolver {
       : generatedStats;
 
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       weaponId,
       seed: normalizedSeed,
       rarity: rarity.id,
@@ -225,17 +234,42 @@ export default class WeaponVariantResolver {
 
     if (snapshot.schemaVersion === 1) return applyLegacySnapshot(baseStats, snapshot, weaponId);
 
-    // Persisted generated stats are authoritative. For schema 3 they already
-    // include the rolled affix, so restoration never rerolls or reapplies it.
-    if (snapshot.schemaVersion !== 2 && snapshot.schemaVersion !== 3) {
+    // Persisted generated stats are authoritative. Schema 2/3 snapshots may
+    // predate H.14.4.4 handling/startup stats, so new blueprint defaults are
+    // merged in without rerolling old weapon characteristics.
+    if (snapshot.schemaVersion !== 2 && snapshot.schemaVersion !== 3 && snapshot.schemaVersion !== 4) {
       throw new Error(`Unsupported weapon roll schema version "${snapshot.schemaVersion}".`);
     }
-    for (const key of Object.keys(baseStats)) {
-      if (!Object.hasOwn(snapshot.generatedStats, key)) {
-        throw new TypeError(`Weapon roll is missing generated statistic "${key}".`);
+    const merged = { ...clone(baseStats), ...clone(snapshot.generatedStats) };
+    if (snapshot.schemaVersion === 4) {
+      for (const key of Object.keys(baseStats)) {
+        if (!Object.hasOwn(snapshot.generatedStats, key)) {
+          throw new TypeError(`Weapon roll is missing generated statistic "${key}".`);
+        }
       }
     }
-    return normalizeStats(clone(snapshot.generatedStats), weaponId);
+    return normalizeStats(merged, weaponId);
+  }
+
+  static migrateSnapshot(snapshot, baseStats, weaponId) {
+    if (!snapshot || snapshot.schemaVersion >= 4 || snapshot.schemaVersion === 1) {
+      return clone(snapshot);
+    }
+    const migrated = clone(snapshot);
+    migrated.statRollMultipliers ??= {};
+    for (const field of Object.keys(LASER_STAT_ROLL_RANGES[weaponId])) {
+      if (!Number.isFinite(migrated.statRollMultipliers[field])) {
+        migrated.statRollMultipliers[field] = 1;
+      }
+    }
+    migrated.generatedStats = { ...clone(baseStats), ...(migrated.generatedStats ?? {}) };
+    migrated.rolledStatsBeforeAffix = {
+      ...clone(baseStats),
+      ...(migrated.rolledStatsBeforeAffix ?? migrated.generatedStats),
+    };
+    migrated.affix ??= null;
+    migrated.schemaVersion = 4;
+    return migrated;
   }
 
   static rollFromSnapshotBase(weaponId, seed, baseStats) {
@@ -271,7 +305,7 @@ export default class WeaponVariantResolver {
       return true;
     }
 
-    if (snapshot.schemaVersion !== 2 && snapshot.schemaVersion !== 3) throw new Error(`Unsupported weapon roll schema version "${snapshot.schemaVersion}".`);
+    if (snapshot.schemaVersion !== 2 && snapshot.schemaVersion !== 3 && snapshot.schemaVersion !== 4) throw new Error(`Unsupported weapon roll schema version "${snapshot.schemaVersion}".`);
     if (!WEAPON_RARITIES.some(rarity => rarity.id === snapshot.rarity)) throw new TypeError("Weapon roll has an unknown rarity.");
     const rarityDefinition = WEAPON_RARITIES.find(rarity => rarity.id === snapshot.rarity);
     if (!Number.isFinite(snapshot.rarityQualityMultiplier) ||
@@ -284,6 +318,7 @@ export default class WeaponVariantResolver {
     const statRanges = LASER_STAT_ROLL_RANGES[snapshot.weaponId];
     for (const [field, range] of Object.entries(statRanges)) {
       const value = snapshot.statRollMultipliers[field];
+      if (value === undefined && snapshot.schemaVersion < 4) continue;
       if (!Number.isFinite(value) || value < range.min - 0.00001 || value > range.max + 0.00001) {
         throw new TypeError(`Invalid or missing stat roll multiplier "${field}".`);
       }
@@ -299,7 +334,7 @@ export default class WeaponVariantResolver {
         throw new TypeError(`Generated weapon statistic "${field}" must be finite.`);
       }
     }
-    if (snapshot.schemaVersion === 3) {
+    if (snapshot.schemaVersion >= 3) {
       if (!snapshot.rolledStatsBeforeAffix || typeof snapshot.rolledStatsBeforeAffix !== "object" || Array.isArray(snapshot.rolledStatsBeforeAffix)) {
         throw new TypeError("Weapon roll schema 3 requires rolledStatsBeforeAffix.");
       }

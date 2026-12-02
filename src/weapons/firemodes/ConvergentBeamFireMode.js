@@ -12,6 +12,11 @@ export default class ConvergentBeamFireMode extends FireMode {
     this.assemblyStartedAt = null;
     this.nextDamageTickAt = 0;
     this.lastPointer = null;
+    this.currentAimAngle = null;
+  }
+
+  get isMovementRestricted() {
+    return this.isFiring;
   }
 
   shoot(pointer) {
@@ -24,6 +29,7 @@ export default class ConvergentBeamFireMode extends FireMode {
     }
 
     this.isFiring = true;
+    this.currentAimAngle = this.weapon.beginAimTracking(this.lastPointer);
     this.assemblyStartedAt = this.scene.time.now;
     this.nextDamageTickAt = this.scene.time.now;
     this.beam.start();
@@ -51,6 +57,7 @@ export default class ConvergentBeamFireMode extends FireMode {
 
     const now = this.scene.time.now;
     const effectiveStats = this.weapon.getEffectiveConvergentStats();
+    this.currentAimAngle = this.weapon.getTrackedAimAngle(this.lastPointer);
     const damageEnabled = now >= this.nextDamageTickAt;
     if (damageEnabled) {
       if (!this.weapon.consumeAmmo(1)) {
@@ -63,6 +70,7 @@ export default class ConvergentBeamFireMode extends FireMode {
     this.beam.update(this.lastPointer, this.getElapsedMs(), effectiveStats, {
       damageEnabled,
       powerMultiplier: this.weapon.getAmmoPowerMultiplier(),
+      aimAngle: this.currentAimAngle,
     });
   }
 
@@ -79,6 +87,8 @@ export default class ConvergentBeamFireMode extends FireMode {
     this.isFiring = false;
     this.lockedUntilRelease = true;
     this.assemblyStartedAt = null;
+    this.currentAimAngle = null;
+    this.weapon.endAimTracking?.();
     this.beam.stop();
     this.weapon.resetEnergyRecoveryClock();
   }
@@ -88,6 +98,8 @@ export default class ConvergentBeamFireMode extends FireMode {
     this.isFiring = false;
     this.lockedUntilRelease = wasHeld;
     this.assemblyStartedAt = null;
+    this.currentAimAngle = null;
+    this.weapon.endAimTracking?.();
     if (!wasHeld) this.isTriggerHeld = false;
     this.beam.stop();
     this.weapon.resetEnergyRecoveryClock();
@@ -98,6 +110,8 @@ export default class ConvergentBeamFireMode extends FireMode {
     this.isFiring = false;
     this.lockedUntilRelease = false;
     this.assemblyStartedAt = null;
+    this.currentAimAngle = null;
+    this.weapon.endAimTracking?.();
     this.beam.stop();
     this.weapon.resetEnergyRecoveryClock();
   }
@@ -107,6 +121,8 @@ export default class ConvergentBeamFireMode extends FireMode {
     this.isFiring = false;
     this.lockedUntilRelease = false;
     this.assemblyStartedAt = null;
+    this.currentAimAngle = null;
+    this.weapon.endAimTracking?.();
     this.beam.stop();
   }
 
