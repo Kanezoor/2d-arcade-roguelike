@@ -21,6 +21,12 @@ export default class WeaponModule {
   modifyStats() {
   }
 
+  modifyLaserFamilyStats() {
+  }
+
+  modifyChargedStats() {
+  }
+
   modifyLaserHandlingStats() {
   }
 

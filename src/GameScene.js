@@ -128,6 +128,23 @@ export class GameScene extends Phaser.Scene {
       3
     );
 
+    // Temporary H.14.4.5 shared laser modules for synergy testing.
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.laserDamageAmplifier),
+      0,
+      1
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.laserEnergyRegulator),
+      2,
+      1
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.laserRangeLens),
+      6,
+      1
+    );
+
     this.bosses = this.add.group();
     this.roomManager = new RoomManager(this);
     this.player.initializeLaserWeaponVariants(this.roomManager.runState);

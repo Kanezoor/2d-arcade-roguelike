@@ -12,6 +12,9 @@ import GyroscopicStabilizerModule from "./GyroscopicStabilizerModule.js";
 import StabilizedWeaponMountModule from "./StabilizedWeaponMountModule.js";
 import RapidIgnitionCoilModule from "./RapidIgnitionCoilModule.js";
 import LaserBeamWidthEnhancerModule from "./LaserBeamWidthEnhancerModule.js";
+import LaserDamageAmplifierModule from "./LaserDamageAmplifierModule.js";
+import LaserEnergyRegulatorModule from "./LaserEnergyRegulatorModule.js";
+import LaserRangeLensModule from "./LaserRangeLensModule.js";
 
 export default class WeaponModuleFactory {
 
@@ -45,6 +48,12 @@ export default class WeaponModuleFactory {
         return new RapidIgnitionCoilModule(weapon);
       case "laserBeamWidthEnhancer":
         return new LaserBeamWidthEnhancerModule(weapon);
+      case "laserDamageAmplifier":
+        return new LaserDamageAmplifierModule(weapon);
+      case "laserEnergyRegulator":
+        return new LaserEnergyRegulatorModule(weapon);
+      case "laserRangeLens":
+        return new LaserRangeLensModule(weapon);
       default:
         console.warn(
           `Unknown weapon module: ${id}`

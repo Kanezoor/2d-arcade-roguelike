@@ -1,5 +1,32 @@
 
 export const ITEM_DEFINITIONS = {
+  laserDamageAmplifier: {
+    id: 'laserDamageAmplifier',
+    name: 'Laser Damage Amplifier',
+    description: 'Increases damage across every laser firing stage by 12%.',
+    category: 'weaponModule',
+    moduleId: 'laserDamageAmplifier',
+    footprint: [[0, 0]],
+  },
+
+  laserEnergyRegulator: {
+    id: 'laserEnergyRegulator',
+    name: 'Laser Energy Regulator',
+    description: 'Reduces automatic energy recovery time by 15% and manual cell-swap time by 12%.',
+    category: 'weaponModule',
+    moduleId: 'laserEnergyRegulator',
+    footprint: [[0, 0]],
+  },
+
+  laserRangeLens: {
+    id: 'laserRangeLens',
+    name: 'Laser Range Lens',
+    description: 'Increases effective laser range by 12%.',
+    category: 'weaponModule',
+    moduleId: 'laserRangeLens',
+    footprint: [[0, 0]],
+  },
+
   laserBeamWidthEnhancer: {
     id: 'laserBeamWidthEnhancer',
     name: 'Beam Width Enhancer',

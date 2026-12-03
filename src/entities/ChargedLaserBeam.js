@@ -43,14 +43,15 @@ export default class ChargedLaserBeam {
     const distance = Math.min(150, Phaser.Math.Distance.Between(originX, originY, target.x, target.y));
     const color = overcharging ? 0xff5a36 : 0x37d9ff;
 
-    const previewDamage = this.stats.damageMin + (this.stats.damageMax - this.stats.damageMin) * Math.min(1, intensity * 1.5);
     const weapon = this.weapon ?? this.owner.activeWeapon;
+    const effectiveStats = weapon?.getEffectiveChargedStats?.() ?? this.stats;
+    const previewDamage = effectiveStats.damageMin + (effectiveStats.damageMax - effectiveStats.damageMin) * Math.min(1, intensity * 1.5);
     const previewWidth = weapon?.getDamageScaledBeamWidth?.(
-      this.stats.beamWidth,
+      effectiveStats.beamWidth,
       previewDamage,
-      weapon?.baseStats?.damageMax ?? this.stats.damageMax,
-    ) ?? this.stats.beamWidth;
-    this.graphics.lineStyle(Math.min(previewWidth, this.stats.beamWidth * 1.8), color, 0.18 + intensity * 0.5);
+      weapon?.baseStats?.damageMax ?? effectiveStats.damageMax,
+    ) ?? effectiveStats.beamWidth;
+    this.graphics.lineStyle(Math.min(previewWidth, effectiveStats.beamWidth * 1.8), color, 0.18 + intensity * 0.5);
     this.graphics.beginPath();
     this.graphics.moveTo(originX, originY);
     this.graphics.lineTo(originX + Math.cos(angle) * distance, originY + Math.sin(angle) * distance);
@@ -69,7 +70,8 @@ export default class ChargedLaserBeam {
     const startY = this.owner.sprite.y;
     const obstacles = this.scene.roomManager?.roomEnvironment?.getGameObjects?.() ?? [];
     const width = Math.max(0.75, beamWidth);
-    const beamEnd = getBeamEndPoint(startX, startY, angle, this.stats.range, obstacles, width / 2);
+    const effectiveStats = this.weapon?.getEffectiveChargedStats?.() ?? this.stats;
+    const beamEnd = getBeamEndPoint(startX, startY, angle, effectiveStats.range, obstacles, width / 2);
     const line = new Phaser.Geom.Line(startX, startY, beamEnd.x, beamEnd.y);
 
     if (beamEnd.blockingObject?.environmentalObject?.destructible) {

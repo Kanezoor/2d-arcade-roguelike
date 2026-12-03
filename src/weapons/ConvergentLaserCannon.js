@@ -16,10 +16,8 @@ export default class ConvergentLaserCannon extends Weapon {
   }
 
   getEffectiveConvergentStats() {
-    const effective = { ...this.stats };
-    for (const module of this.modules) {
-      module.modifyConvergentStats?.(effective);
-    }
+    const effective = this.getEffectiveLaserFamilyStats();
+    this.applyModuleStatModifiers("modifyConvergentStats", effective);
     effective.innerSpreadAngleDeg = Phaser.Math.Clamp(effective.innerSpreadAngleDeg, 1, 45);
     effective.outerSpreadAngleDeg = Phaser.Math.Clamp(
       Math.max(effective.innerSpreadAngleDeg + 1, effective.outerSpreadAngleDeg),
@@ -35,9 +33,10 @@ export default class ConvergentLaserCannon extends Weapon {
   }
 
   getAmmoPowerMultiplier() {
-    const capacity = Math.max(1, this.stats.magazineSize);
+    const effectiveStats = this.getEffectiveConvergentStats();
+    const capacity = Math.max(1, effectiveStats.magazineSize);
     const remaining = Phaser.Math.Clamp(this.currentAmmo / capacity, 0, 1);
-    return 1 + (1 - remaining) * this.stats.ammoPowerBonus;
+    return 1 + (1 - remaining) * effectiveStats.ammoPowerBonus;
   }
 
   setManualEnergyReload(enabled) {
@@ -54,25 +53,27 @@ export default class ConvergentLaserCannon extends Weapon {
   }
 
   reload() {
-    if (!this.manualEnergyReload || this.currentAmmo >= this.stats.magazineSize || this.isEnergyReloading) {
+    const effectiveStats = this.getEffectiveConvergentStats();
+    if (!this.manualEnergyReload || this.currentAmmo >= effectiveStats.magazineSize || this.isEnergyReloading) {
       return false;
     }
     this.fireMode?.lockForReload?.();
     this.isEnergyReloading = true;
     this.isReloading = true;
-    this.energyReloadEndTime = this.scene.time.now + this.stats.manualEnergyReloadMs;
+    this.energyReloadEndTime = this.scene.time.now + effectiveStats.manualEnergyReloadMs;
     this.resetEnergyRecoveryClock();
     return true;
   }
 
   updateEnergyState() {
     const now = this.scene.time.now;
+    const effectiveStats = this.getEffectiveConvergentStats();
     const elapsed = Math.max(0, now - this.lastEnergyRecoveryUpdate);
     this.lastEnergyRecoveryUpdate = now;
 
     if (this.isEnergyReloading) {
       if (now >= this.energyReloadEndTime) {
-        this.currentAmmo = this.stats.magazineSize;
+        this.currentAmmo = effectiveStats.magazineSize;
         this.energyReloadEndTime = 0;
         this.isEnergyReloading = false;
         this.isReloading = false;
@@ -83,24 +84,24 @@ export default class ConvergentLaserCannon extends Weapon {
 
     if (
       this.manualEnergyReload ||
-      this.currentAmmo >= this.stats.magazineSize ||
+      this.currentAmmo >= effectiveStats.magazineSize ||
       this.fireMode?.isTriggerHeld
     ) {
       this.energyRecoveryAccumulatorMs = 0;
       return;
     }
 
-    const millisecondsPerCharge = this.stats.energyRechargeMs / this.stats.magazineSize;
+    const millisecondsPerCharge = effectiveStats.energyRechargeMs / effectiveStats.magazineSize;
     this.energyRecoveryAccumulatorMs += elapsed;
     while (
       this.energyRecoveryAccumulatorMs >= millisecondsPerCharge &&
-      this.currentAmmo < this.stats.magazineSize
+      this.currentAmmo < effectiveStats.magazineSize
     ) {
       this.currentAmmo += 1;
       this.energyRecoveryAccumulatorMs -= millisecondsPerCharge;
     }
-    if (this.currentAmmo >= this.stats.magazineSize) {
-      this.currentAmmo = this.stats.magazineSize;
+    if (this.currentAmmo >= effectiveStats.magazineSize) {
+      this.currentAmmo = effectiveStats.magazineSize;
       this.energyRecoveryAccumulatorMs = 0;
     }
   }
@@ -117,8 +118,9 @@ export default class ConvergentLaserCannon extends Weapon {
   }
 
   getHudState() {
+    const effectiveStats = this.getEffectiveConvergentStats();
     const ammo = Math.max(0, Math.floor(this.currentAmmo));
-    const capacity = this.stats.magazineSize;
+    const capacity = effectiveStats.magazineSize;
     const power = this.getAmmoPowerMultiplier();
     if (this.isEnergyReloading) {
       const remaining = Math.max(0, this.energyReloadEndTime - this.scene.time.now);

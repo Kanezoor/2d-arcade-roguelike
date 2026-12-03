@@ -19,6 +19,17 @@ export default class ChargedLaserCannon extends Weapon {
     return this.energy >= 0.999 && !this.isEnergyReloading;
   }
 
+  getEffectiveChargedStats() {
+    const effective = this.getEffectiveLaserFamilyStats();
+    this.applyModuleStatModifiers("modifyChargedStats", effective);
+    effective.minimumChargeMs = Math.max(30, Math.min(effective.minimumChargeMs, effective.maxChargeMs));
+    effective.maxChargeMs = Math.max(100, effective.maxChargeMs);
+    effective.overchargeWindowMs = Math.max(100, effective.overchargeWindowMs);
+    effective.energyRechargeMs = Math.max(500, effective.energyRechargeMs);
+    effective.manualEnergyReloadMs = Math.max(250, effective.manualEnergyReloadMs);
+    return effective;
+  }
+
   setManualEnergyReload(enabled) {
     const next = Boolean(enabled);
     if (next === this.manualEnergyReload) return;
@@ -26,7 +37,7 @@ export default class ChargedLaserCannon extends Weapon {
     this.manualEnergyReload = next;
     if (!next && this.energy < 1 && this.energySpentAt !== null) {
       // Preserve current partial energy when returning to automatic recovery.
-      this.energySpentAt = this.scene.time.now - this.energy * this.stats.energyRechargeMs;
+      this.energySpentAt = this.scene.time.now - this.energy * this.getEffectiveChargedStats().energyRechargeMs;
       this.isReloading = false;
       this.isEnergyReloading = false;
       this.energyReloadEndTime = 0;
@@ -52,7 +63,7 @@ export default class ChargedLaserCannon extends Weapon {
     this.fireMode?.cancelCharge?.();
     this.isEnergyReloading = true;
     this.isReloading = true;
-    this.energyReloadEndTime = this.scene.time.now + this.stats.manualEnergyReloadMs;
+    this.energyReloadEndTime = this.scene.time.now + this.getEffectiveChargedStats().manualEnergyReloadMs;
     return true;
   }
 
@@ -75,7 +86,7 @@ export default class ChargedLaserCannon extends Weapon {
     }
 
     const elapsed = Math.max(0, now - this.energySpentAt);
-    this.energy = Math.min(1, elapsed / this.stats.energyRechargeMs);
+    this.energy = Math.min(1, elapsed / this.getEffectiveChargedStats().energyRechargeMs);
     if (this.energy >= 1) this.energySpentAt = null;
   }
 

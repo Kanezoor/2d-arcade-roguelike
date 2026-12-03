@@ -3,6 +3,7 @@ import Projectile from "../entities/Projectile.js";
 import DamageType from "../combat/DamageType.js";
 import WeaponVariantResolver from "./stats/WeaponVariantResolver.js";
 import WeaponForgeRegistry from "./forge/WeaponForgeRegistry.js";
+import WeaponModuleSynergyRegistry from "./modules/WeaponModuleSynergyRegistry.js";
 const PROJECTILE_REFERENCE_SPEED = 5;
 const MAX_MODULE_SLOTS = 10;
 
@@ -183,7 +184,9 @@ export default class Weapon {
       ? (this.getEffectiveConvergentStats?.() ?? this.stats)
       : this.id === "continuous_laser_rifle"
         ? (this.getEffectiveContinuousStats?.() ?? this.stats)
-        : this.stats;
+        : this.id === "charged_laser_cannon"
+          ? (this.getEffectiveChargedStats?.() ?? this.stats)
+          : this.stats;
     const handling = this.weaponFamily === "laser"
       ? this.getEffectiveLaserHandlingStats()
       : null;
@@ -223,6 +226,9 @@ export default class Weapon {
     }
     if (this.enhancementLevel > 0) {
       entries.unshift({ label: "Enhancement", value: `+${this.enhancementLevel}` });
+    }
+    for (const synergy of this.getActiveModuleSynergies()) {
+      entries.push({ label: "Active synergy", value: synergy.name });
     }
     return entries;
   }
@@ -442,15 +448,39 @@ export default class Weapon {
     );
   }
 
-  /** Effective laser handling stats after installed modules are applied. */
-  getEffectiveLaserHandlingStats() {
-    const effective = {
-      firingMovementMultiplier: this.stats.firingMovementMultiplier ?? 1,
-      aimRotationDegPerSecond: this.stats.aimRotationDegPerSecond ?? 720,
-    };
-    for (const module of this.modules) {
-      module.modifyLaserHandlingStats?.(effective, this);
+  /** Apply one module-stat hook, followed by every active derived synergy. */
+  applyModuleStatModifiers(hook, stats) {
+    if (!stats || typeof stats !== "object") return stats;
+    // Module modifiers always apply in stable ID order, independent of the
+    // inventory slot order in which the player installed them.
+    const orderedModules = this.modules.slice().sort((left, right) => String(left.id).localeCompare(String(right.id)));
+    for (const module of orderedModules) {
+      module?.[hook]?.(stats, this);
     }
+    // Synergies are resolved once after individual module effects.
+    WeaponModuleSynergyRegistry.apply(this, hook, stats);
+    return stats;
+  }
+
+  /** Shared laser-family modifiers are applied before blueprint-specific hooks. */
+  getEffectiveLaserFamilyStats() {
+    const effective = { ...this.stats };
+    this.applyModuleStatModifiers("modifyLaserFamilyStats", effective);
+    return effective;
+  }
+
+  getActiveModuleSynergies() {
+    return WeaponModuleSynergyRegistry.getActive(this).map(({ id, name, description }) => ({ id, name, description }));
+  }
+
+  /** Effective laser handling stats after installed modules and synergies are applied. */
+  getEffectiveLaserHandlingStats() {
+    const familyStats = this.getEffectiveLaserFamilyStats();
+    const effective = {
+      firingMovementMultiplier: familyStats.firingMovementMultiplier ?? 1,
+      aimRotationDegPerSecond: familyStats.aimRotationDegPerSecond ?? 720,
+    };
+    this.applyModuleStatModifiers("modifyLaserHandlingStats", effective);
     effective.firingMovementMultiplier = Phaser.Math.Clamp(
       effective.firingMovementMultiplier,
       0.4,
@@ -508,10 +538,9 @@ export default class Weapon {
 
   /** General laser modules may increase beam width independently of damage. */
   getEffectiveLaserBeamWidthMultiplier() {
-    const effective = { beamWidthMultiplier: 1 };
-    for (const module of this.modules) {
-      module.modifyLaserBeamStats?.(effective, this);
-    }
+    const familyStats = this.getEffectiveLaserFamilyStats();
+    const effective = { beamWidthMultiplier: familyStats.beamWidthMultiplier ?? 1 };
+    this.applyModuleStatModifiers("modifyLaserBeamStats", effective);
     return Phaser.Math.Clamp(effective.beamWidthMultiplier, 0.5, 3);
   }
 

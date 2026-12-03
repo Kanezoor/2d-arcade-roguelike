@@ -16,12 +16,13 @@ export default class ContinuousLaserRifle extends Weapon {
   }
 
   getEffectiveContinuousStats() {
-    const effective = { ...this.stats };
-    for (const module of this.modules) {
-      module.modifyContinuousStats?.(effective, this);
-    }
+    const effective = this.getEffectiveLaserFamilyStats();
+    this.applyModuleStatModifiers("modifyContinuousStats", effective);
     effective.startupDelayMs = Phaser.Math.Clamp(effective.startupDelayMs ?? 1500, 100, 4000);
     effective.damageIntervalMs = Math.max(40, effective.damageIntervalMs);
+    effective.energyRechargeMs = Math.max(500, effective.energyRechargeMs);
+    effective.manualEnergyReloadMs = Math.max(250, effective.manualEnergyReloadMs);
+    effective.range = Math.max(100, effective.range);
     return effective;
   }
 
@@ -40,7 +41,8 @@ export default class ContinuousLaserRifle extends Weapon {
   }
 
   reload() {
-    if (!this.manualEnergyReload || this.currentAmmo >= this.stats.magazineSize || this.isEnergyReloading) {
+    const effectiveStats = this.getEffectiveContinuousStats();
+    if (!this.manualEnergyReload || this.currentAmmo >= effectiveStats.magazineSize || this.isEnergyReloading) {
       return false;
     }
 
@@ -48,19 +50,20 @@ export default class ContinuousLaserRifle extends Weapon {
     this.fireMode?.lockForReload?.();
     this.isEnergyReloading = true;
     this.isReloading = true;
-    this.energyReloadEndTime = this.scene.time.now + this.stats.manualEnergyReloadMs;
+    this.energyReloadEndTime = this.scene.time.now + effectiveStats.manualEnergyReloadMs;
     this.resetEnergyRecoveryClock();
     return true;
   }
 
   updateEnergyState() {
     const now = this.scene.time.now;
+    const effectiveStats = this.getEffectiveContinuousStats();
     const elapsed = Math.max(0, now - this.lastEnergyRecoveryUpdate);
     this.lastEnergyRecoveryUpdate = now;
 
     if (this.isEnergyReloading) {
       if (now >= this.energyReloadEndTime) {
-        this.currentAmmo = this.stats.magazineSize;
+        this.currentAmmo = effectiveStats.magazineSize;
         this.energyReloadEndTime = 0;
         this.isEnergyReloading = false;
         this.isReloading = false;
@@ -71,26 +74,26 @@ export default class ContinuousLaserRifle extends Weapon {
 
     if (
       this.manualEnergyReload ||
-      this.currentAmmo >= this.stats.magazineSize ||
+      this.currentAmmo >= effectiveStats.magazineSize ||
       this.fireMode?.isTriggerHeld
     ) {
       this.energyRecoveryAccumulatorMs = 0;
       return;
     }
 
-    const millisecondsPerCharge = this.stats.energyRechargeMs / this.stats.magazineSize;
+    const millisecondsPerCharge = effectiveStats.energyRechargeMs / effectiveStats.magazineSize;
     this.energyRecoveryAccumulatorMs += elapsed;
 
     while (
       this.energyRecoveryAccumulatorMs >= millisecondsPerCharge &&
-      this.currentAmmo < this.stats.magazineSize
+      this.currentAmmo < effectiveStats.magazineSize
     ) {
       this.currentAmmo += 1;
       this.energyRecoveryAccumulatorMs -= millisecondsPerCharge;
     }
 
-    if (this.currentAmmo >= this.stats.magazineSize) {
-      this.currentAmmo = this.stats.magazineSize;
+    if (this.currentAmmo >= effectiveStats.magazineSize) {
+      this.currentAmmo = effectiveStats.magazineSize;
       this.energyRecoveryAccumulatorMs = 0;
     }
   }
@@ -101,8 +104,9 @@ export default class ContinuousLaserRifle extends Weapon {
   }
 
   getHudState() {
+    const effectiveStats = this.getEffectiveContinuousStats();
     const ammo = Math.max(0, Math.floor(this.currentAmmo));
-    const capacity = this.stats.magazineSize;
+    const capacity = effectiveStats.magazineSize;
 
     if (this.isEnergyReloading) {
       const remaining = Math.max(0, this.energyReloadEndTime - this.scene.time.now);
@@ -125,8 +129,8 @@ export default class ContinuousLaserRifle extends Weapon {
     }
 
     if (this.fireMode?.isFiring) {
-      const damagePerTick = Number.isFinite(this.stats.damagePerTick)
-        ? Number(this.stats.damagePerTick.toFixed(2)).toString()
+      const damagePerTick = Number.isFinite(effectiveStats.damagePerTick)
+        ? Number(effectiveStats.damagePerTick.toFixed(2)).toString()
         : "—";
       return {
         primary: `ENERGY: ${ammo} / ${capacity}`,

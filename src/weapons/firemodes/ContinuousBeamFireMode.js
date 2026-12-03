@@ -61,6 +61,10 @@ export default class ContinuousBeamFireMode extends FireMode {
 
     const now = this.scene.time.now;
     const effectiveStats = this.weapon.getEffectiveContinuousStats();
+    this.beam.range = effectiveStats.range;
+    this.beam.damageInterval = effectiveStats.damageIntervalMs;
+    this.beam.beamWidth = effectiveStats.beamWidth;
+    this.beam.beamColor = effectiveStats.beamColor;
     this.currentAimAngle = this.weapon.getTrackedAimAngle(this.lastPointer);
 
     if (this.isStarting) {
