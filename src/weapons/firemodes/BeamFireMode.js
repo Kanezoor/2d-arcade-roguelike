@@ -12,6 +12,7 @@ export default class BeamFireMode extends FireMode {
       effectiveStats.damage,
       effectiveStats.range,
     );
+    this.beam.weapon = weapon;
     this.beam.damageInterval = effectiveStats.damageIntervalMs ?? 200;
     this.beam.beamWidth = effectiveStats.beamWidth ?? 8;
     this.beam.beamColor = effectiveStats.beamColor ?? 0x38d9ff;

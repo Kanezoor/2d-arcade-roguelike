@@ -1,6 +1,6 @@
 import WeaponModule from "./WeaponModule.js";
 
-/** General laser-family module: extends the effective reach of all laser beams. */
+/** Deprecated legacy module. Retained only so existing weapon snapshots can be restored. */
 export default class LaserRangeLensModule extends WeaponModule {
   constructor(weapon) {
     super(weapon);

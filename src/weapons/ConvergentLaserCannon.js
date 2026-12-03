@@ -109,6 +109,7 @@ export default class ConvergentLaserCannon extends Weapon {
   consumeAmmo(amount = 1) {
     if (!Number.isFinite(amount) || amount <= 0 || this.currentAmmo < amount) return false;
     this.currentAmmo = Math.max(0, this.currentAmmo - amount);
+    this.scene?.weaponTestingLab?.recordAmmoConsumption?.(this, amount, "ammo", this.scene?.time?.now ?? 0);
     return true;
   }
 

@@ -11,6 +11,7 @@ import InventoryItem from "./inventory/InventoryItem.js";
 import { ITEM_DEFINITIONS } from "./inventory/ItemDefinitions.js";
 import WorldItem from "./items/WorldItem.js";
 import WorldItemPickupSystem from "./systems/WorldItemPickupSystem.js";
+import WeaponTestingLab from "./weapons/testing/WeaponTestingLab.js";
 import WorldWeapon from "./items/WorldWeapon.js";
 import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 
@@ -139,15 +140,13 @@ export class GameScene extends Phaser.Scene {
       2,
       1
     );
-    this.player.inventory.addItem(
-      new InventoryItem(ITEM_DEFINITIONS.laserRangeLens),
-      6,
-      1
-    );
+    // Laser Range Lens is no longer offered for the current three laser designs.
+    // Its definition/factory remain for backward compatibility with old snapshots.
 
     this.bosses = this.add.group();
     this.roomManager = new RoomManager(this);
     this.player.initializeLaserWeaponVariants(this.roomManager.runState);
+    this.weaponTestingLab = new WeaponTestingLab(this, this.roomManager.runState);
     this.projectiles = this.add.group();
     this.particles = this.add.group();
     this.rewards = this.add.group();

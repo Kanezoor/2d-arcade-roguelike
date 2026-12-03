@@ -808,11 +808,23 @@ export default class RoomManager {
   }
 
   damageEnvironmentalObject(gameObject, damageContext) {
-    return this.roomEnvironment?.applyDamageToObject(gameObject, damageContext) ?? {
+    const result = this.roomEnvironment?.applyDamageToObject(gameObject, damageContext) ?? {
       applied: false,
       destroyed: false,
       damage: 0,
     };
+    const weapon = damageContext?.weapon ??
+      damageContext?.source?.weapon ??
+      damageContext?.source?.projectile?.weapon ??
+      null;
+    if (weapon && result.applied) {
+      this.scene?.weaponTestingLab?.recordEnvironmentDamage?.(
+        weapon,
+        result,
+        this.scene?.time?.now ?? 0,
+      );
+    }
+    return result;
   }
 
   clearRoomWalls() {

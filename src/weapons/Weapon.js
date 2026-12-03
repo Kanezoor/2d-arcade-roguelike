@@ -289,6 +289,7 @@ export default class Weapon {
     }
 
     this.currentAmmo -= amount;
+    this.scene?.weaponTestingLab?.recordAmmoConsumption?.(this, amount, "ammo", this.scene?.time?.now ?? 0);
 
     return true;
   }
@@ -583,6 +584,8 @@ export default class Weapon {
       this.stats.environmentDamageType ?? DamageType.KINETIC,
     );
 
+    projectile.weapon = this;
+    if (projectile.sprite) projectile.sprite.weapon = this;
     this.onProjectileCreated(projectile);
 
 

@@ -21,7 +21,8 @@ export const ITEM_DEFINITIONS = {
   laserRangeLens: {
     id: 'laserRangeLens',
     name: 'Laser Range Lens',
-    description: 'Increases effective laser range by 12%.',
+    description: 'Legacy module retained for old saves; not offered for the current laser family.',
+    deprecated: true,
     category: 'weaponModule',
     moduleId: 'laserRangeLens',
     footprint: [[0, 0]],

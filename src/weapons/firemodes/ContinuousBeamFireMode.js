@@ -11,6 +11,7 @@ export default class ContinuousBeamFireMode extends FireMode {
       weapon.stats.damagePerTick,
       weapon.stats.range,
     );
+    this.beam.weapon = weapon;
     this.beam.damageInterval = weapon.stats.damageIntervalMs;
     this.beam.beamWidth = weapon.stats.beamWidth;
     this.beam.beamColor = weapon.stats.beamColor;

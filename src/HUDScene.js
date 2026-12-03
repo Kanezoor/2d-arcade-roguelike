@@ -1,6 +1,7 @@
 import { createUI, drawUI, layoutUI } from "./ui.js";
 import LevelUpManager from "./managers/LevelUpManager.js";
 import InventoryUI from "./inventory/InventoryUI.js";
+import WeaponTestingLabPanel from "./weapons/testing/WeaponTestingLabPanel.js";
 
 /**
  * Screen-space layer. It has its own default camera (zoom 1, scroll 0), so HUD
@@ -33,12 +34,16 @@ export default class HUDScene extends Phaser.Scene {
     world.levelUpManager = this.levelUpManager;
     world.inventoryUI = this.inventoryUI;
     world.hudScene = this;
+    this.weaponTestingLabPanel = new WeaponTestingLabPanel(this, world.weaponTestingLab);
+    this.input.keyboard.on("keydown-F2", this.toggleWeaponTestingLab, this);
 
     createUI(this);
     this.scale.off("resize", this.handleResize, this);
     this.scale.on("resize", this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.handleResize, this);
+      this.input.keyboard.off("keydown-F2", this.toggleWeaponTestingLab, this);
+      this.weaponTestingLabPanel?.destroy?.();
     });
   }
 
@@ -46,13 +51,20 @@ export default class HUDScene extends Phaser.Scene {
     return this.gameScene.createWorldItem(item);
   }
 
+  toggleWeaponTestingLab() {
+    if (this.isLevelUpOpen || this.isInventoryOpen) return;
+    this.weaponTestingLabPanel?.toggle?.();
+  }
+
   handleResize() {
     layoutUI(this);
+    this.weaponTestingLabPanel?.layout?.();
     this.levelUpManager?.handleResize();
     this.inventoryUI?.handleResize();
   }
 
   update() {
     if (this.gameScene) drawUI(this.gameScene, this);
+    this.weaponTestingLabPanel?.update?.();
   }
 }

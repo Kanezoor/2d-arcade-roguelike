@@ -52,6 +52,7 @@ export default class ChargedLaserCannon extends Weapon {
     if (!this.energyReady) return false;
     this.energy = 0;
     this.energySpentAt = this.scene.time.now;
+    this.scene?.weaponTestingLab?.recordAmmoConsumption?.(this, 1, "energyCell", this.scene?.time?.now ?? 0);
     return true;
   }
 
