@@ -1,3 +1,7 @@
 export function takeDamage(context) {
-  this.health -= context.baseDamage;
+  const damage = Number.isFinite(context?.finalDamage)
+    ? context.finalDamage
+    : Math.max(0, Number(context?.baseDamage) || 0);
+  this.health -= damage;
+  return damage;
 }

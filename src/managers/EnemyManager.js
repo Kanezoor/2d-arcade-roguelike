@@ -475,7 +475,7 @@ export function hitEnemy(scene, bullet, sprite) {
     baseDamage: bullet.projectile
       ? bullet.projectile.getImpactDamage()
       : bullet.damage,
-    type: DamageType.PHYSICAL,
+    type: bullet.projectile?.damageType ?? bullet.damageType ?? DamageType.KINETIC,
     hitX: bullet.x,
     hitY: bullet.y,
     knockBackStrength: 2.5,

@@ -14,6 +14,7 @@ import WorldItemPickupSystem from "./systems/WorldItemPickupSystem.js";
 import WeaponTestingLab from "./weapons/testing/WeaponTestingLab.js";
 import WorldWeapon from "./items/WorldWeapon.js";
 import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
+import TrainingDummyManager from "./testing/TrainingDummyManager.js";
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -147,10 +148,19 @@ export class GameScene extends Phaser.Scene {
     this.roomManager = new RoomManager(this);
     this.player.initializeLaserWeaponVariants(this.roomManager.runState);
     this.weaponTestingLab = new WeaponTestingLab(this, this.roomManager.runState);
+    this.trainingDummyManager = new TrainingDummyManager(this);
     this.projectiles = this.add.group();
+    this.input.keyboard.on("keydown-F3", this.spawnTrainingDummyAtPointer, this);
+    this.input.keyboard.on("keydown-F4", this.clearTrainingDummies, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.keyboard.off("keydown-F3", this.spawnTrainingDummyAtPointer, this);
+      this.input.keyboard.off("keydown-F4", this.clearTrainingDummies, this);
+      this.trainingDummyManager?.destroy?.();
+    });
     this.particles = this.add.group();
     this.rewards = this.add.group();
     this.worldItems = this.add.group();
+    this.trainingDummies = this.add.group();
     this.worldItemPickupSystem = new WorldItemPickupSystem(this);  
 
     this.score = 0;
@@ -225,6 +235,19 @@ export class GameScene extends Phaser.Scene {
   }
 
   
+  spawnTrainingDummyAtPointer() {
+    const result = this.trainingDummyManager?.spawnAtPointer?.();
+    if (!result?.ok) console.warn(result?.reason ?? "Unable to spawn training dummy.");
+    else console.info(`Training dummy spawned at (${Math.round(result.position.x)}, ${Math.round(result.position.y)}).`);
+    return result;
+  }
+
+  clearTrainingDummies() {
+    const removed = this.trainingDummyManager?.removeAll?.() ?? 0;
+    console.info(`Removed ${removed} training dummy target(s).`);
+    return removed;
+  }
+
   handleViewportResize() {
     if (this.roomManager?.currentRoomData && !this.isRoomTransitioning) {
       this.roomManager.configureRoomCamera(this.roomManager.currentRoomData);
@@ -466,6 +489,16 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    if (objectA.projectile && objectB.trainingDummy) {
+      this.handleProjectileTrainingDummyHit(objectA, objectB);
+      return;
+    }
+
+    if (objectB.projectile && objectA.trainingDummy) {
+      this.handleProjectileTrainingDummyHit(objectB, objectA);
+      return;
+    }
+
     if (objectA.projectile && objectB.enemy) {
       this.handleProjectileEnemyHit(objectA, objectB);
       return;
@@ -621,6 +654,34 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  handleProjectileTrainingDummyHit(bullet, dummySprite) {
+    if (!bullet || bullet.active === false || bullet.team !== "player") return false;
+    const projectile = bullet.projectile;
+    const dummy = dummySprite?.trainingDummy;
+    if (!dummy?.active) return false;
+    if (projectile && !projectile.registerHit(dummySprite)) return false;
+
+    const weapon = projectile?.weapon ?? projectile?.owner?.activeWeapon ?? null;
+    DamageSystem.apply(new DamageContext({
+      source: bullet,
+      target: dummy,
+      weapon,
+      baseDamage: projectile?.getImpactDamage?.() ?? bullet.damage ?? 0,
+      type: projectile?.damageType ?? bullet.damageType ?? DamageType.KINETIC,
+      hitX: bullet.x,
+      hitY: bullet.y,
+      weaponPhase: "projectile",
+    }));
+
+    if (projectile) {
+      projectile.applyPenetrationSpeedLoss?.();
+      if (projectile.remainingHits <= 0) bullet.destroy?.();
+    } else {
+      bullet.destroy?.();
+    }
+    return true;
+  }
+
   handleProjectileEnemyHit(bullet, enemySprite) {
 
     if (bullet.team !== 'player') {
@@ -672,7 +733,7 @@ export class GameScene extends Phaser.Scene {
       source: bullet,
       target: boss,
       baseDamage: damage,
-      type: DamageType.PHYSICAL,
+      type: bullet.projectile?.damageType ?? bullet.damageType ?? DamageType.KINETIC,
       hitX,
       hitY,
       knockbackStrength: 0,
@@ -701,7 +762,7 @@ export class GameScene extends Phaser.Scene {
       baseDamage: bullet.projectile
         ? bullet.projectile.getImpactDamage()
         : bullet.damage,
-      type: DamageType.PHYSICAL,
+      type: projectile?.damageType ?? bullet.damageType ?? DamageType.KINETIC,
       hitX: bullet.x,
       hitY: bullet.y,
       hitReactionDistance:
@@ -756,6 +817,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update() {
+    this.trainingDummyManager?.update?.(this.game?.loop?.delta ?? 0, this.time?.now ?? 0);
     if (this.isRoomTransitioning) {
       return;
     }

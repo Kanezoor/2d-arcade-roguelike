@@ -156,6 +156,7 @@ export default class Beam {
     if (damageEnabled) {
       this.checkEnemyCollisions(beamLine, currentWidth / 2);
       this.checkBossCollisions(beamLine, currentWidth / 2);
+      this.checkTrainingDummyCollisions(beamLine, currentWidth / 2);
     }
   }
 
@@ -183,6 +184,7 @@ export default class Beam {
 
       const context = new DamageContext({
         source: this,
+        weapon: this.weapon ?? this.owner.activeWeapon ?? null,
         target: enemySprite.enemy,
         baseDamage: this.damage,
         type: DamageType.LASER,
@@ -225,6 +227,7 @@ export default class Beam {
 
       const context = new DamageContext({
         source: this,
+        weapon: this.weapon ?? this.owner.activeWeapon ?? null,
         target: boss,
         baseDamage: this.damage,
         type: DamageType.LASER,
@@ -235,5 +238,27 @@ export default class Beam {
 
       DamageSystem.apply(context);
     });
+  }
+
+  checkTrainingDummyCollisions(beamLine, padding = this.beamWidth / 2) {
+    const now = this.scene.time.now;
+    for (const dummySprite of this.scene.trainingDummies?.getChildren?.() ?? []) {
+      const dummy = dummySprite?.trainingDummy;
+      if (!dummySprite?.active || !dummy?.active || dummy.isDepleted) continue;
+      if (!lineIntersectsExpandedBounds(beamLine, dummySprite.getBounds(), padding)) continue;
+      const lastDamageTime = this.lastDamageTimes.get(dummySprite) ?? -Infinity;
+      if (now - lastDamageTime < this.damageInterval) continue;
+      this.lastDamageTimes.set(dummySprite, now);
+      DamageSystem.apply(new DamageContext({
+        source: this,
+        weapon: this.weapon ?? this.owner.activeWeapon ?? null,
+        target: dummy,
+        baseDamage: this.damage,
+        type: DamageType.LASER,
+        hitX: dummySprite.x,
+        hitY: dummySprite.y,
+        weaponPhase: "continuous-beam",
+      }));
+    }
   }
 }

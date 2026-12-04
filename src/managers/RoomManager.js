@@ -28,6 +28,7 @@ import { createDefaultEnvironmentalObjectRegistry } from "../world/Environmental
 import { createDefaultRoomSpawnProfileRegistry } from "../world/RoomSpawnProfileRegistry.js";
 import { createDefaultEnemyEncounterPlanner } from "../world/EnemyEncounterPlanner.js";
 import { resolveRoomPlayerSpawnPosition } from "../world/RoomPlayerSpawnResolver.js";
+import DamageSystem from "../combat/DamageSystem.js";
 
 export default class RoomManager {
   constructor(scene) {
@@ -180,6 +181,8 @@ export default class RoomManager {
   }
 
   loadRoom(roomId, entryDirection = null) {
+    // Developer-only training dummies are room-local test targets, not run content.
+    this.scene.trainingDummyManager?.clearAll?.();
     const room = this.floor.getRoomDefinition(roomId);
 
     if (!room) {
@@ -808,11 +811,23 @@ export default class RoomManager {
   }
 
   damageEnvironmentalObject(gameObject, damageContext) {
-    const result = this.roomEnvironment?.applyDamageToObject(gameObject, damageContext) ?? {
+    const context = {
+      ...damageContext,
+      target: gameObject,
+      baseDamage: Number.isFinite(damageContext?.baseDamage) ? damageContext.baseDamage : 0,
+    };
+    const damageResolution = DamageSystem.calculate(context);
+    const result = this.roomEnvironment?.applyDamageToObject(gameObject, {
+      ...damageContext,
+      baseDamage: damageResolution.finalDamage,
+      damageResolution,
+    }) ?? {
       applied: false,
       destroyed: false,
       damage: 0,
     };
+    result.damageResolution = damageResolution;
+    result.requestedDamage = context.baseDamage;
     const weapon = damageContext?.weapon ??
       damageContext?.source?.weapon ??
       damageContext?.source?.projectile?.weapon ??

@@ -396,6 +396,12 @@ export default class ConvergentLaserBeam {
           if (!lineIntersectsExpandedBounds(line, bossSprite.getBounds(), linePadding)) continue;
           targetDamage.set(bossSprite.boss, (targetDamage.get(bossSprite.boss) ?? 0) + path.damage * powerMultiplier * segment.damageRetention);
         }
+        for (const dummySprite of this.scene.trainingDummies?.getChildren?.() ?? []) {
+          const dummy = dummySprite?.trainingDummy;
+          if (!dummySprite?.active || !dummy?.active || dummy.isDepleted) continue;
+          if (!lineIntersectsExpandedBounds(line, dummySprite.getBounds(), linePadding)) continue;
+          targetDamage.set(dummy, (targetDamage.get(dummy) ?? 0) + path.damage * powerMultiplier * segment.damageRetention);
+        }
       }
     }
 
@@ -415,6 +421,7 @@ export default class ConvergentLaserBeam {
       if (damage <= 0 || target.isDead) continue;
       DamageSystem.apply(new DamageContext({
         source: this,
+        weapon: this.weapon,
         target,
         baseDamage: damage,
         type: DamageType.LASER,

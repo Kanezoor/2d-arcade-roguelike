@@ -466,11 +466,14 @@ export default class Player {
 
       this.lastDamageTime = this.scene.time.now;
 
-      this.health -= context.baseDamage;
+      const effectiveDamage = Number.isFinite(context.finalDamage)
+        ? context.finalDamage
+        : context.baseDamage;
+      this.health -= effectiveDamage;
 
       console.log(
         'Player damage: ',
-        context.baseDamage,
+        effectiveDamage,
       );
 
       console.log(

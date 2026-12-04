@@ -41,6 +41,7 @@ function getWeaponSnapshot(weapon) {
 }
 
 function resolveTargetKind(target) {
+  if (target?.isTrainingDummy === true || target?.sprite?.trainingDummy === target) return "trainingDummy";
   if (target?.sprite?.boss === target) return "boss";
   if (target?.sprite?.enemy === target) return "enemy";
   if (target?.isBoss === true) return "boss";
@@ -106,7 +107,18 @@ export default class WeaponTestingLab {
   loadState() {
     const snapshot = this.runState?.getGlobalFlag?.(RUN_FLAG_ID, null);
     if (!isValidState(snapshot)) return makeEmptyState();
-    return clone(snapshot);
+    const state = clone(snapshot);
+    const migrateMetrics = metrics => {
+      metrics.dummyDamage ??= 0;
+      metrics.damageByType ??= {};
+      metrics.damageBreakdownEvents ??= [];
+      metrics.targets ??= {};
+    };
+    state.reports.forEach(report => {
+      if (report?.metrics) migrateMetrics(report.metrics);
+    });
+    if (state.activeSession?.metrics) migrateMetrics(state.activeSession.metrics);
+    return state;
   }
 
   persist() {
@@ -158,8 +170,11 @@ export default class WeaponTestingLab {
         enemyDamage: 0,
         bossDamage: 0,
         environmentDamage: 0,
+        dummyDamage: 0,
         requestedDamage: 0,
         highestHit: 0,
+        damageByType: {},
+        damageBreakdownEvents: [],
         ammoConsumed: 0,
         energyCellsConsumed: 0,
         kills: 0,
@@ -181,6 +196,8 @@ export default class WeaponTestingLab {
     appliedDamage = 0,
     timestamp = this.now(),
     phase = null,
+    damageType = "unknown",
+    damageResolution = null,
   } = {}) {
     const session = this.state.activeSession;
     if (!this.matchesWeapon(weapon) || !session || !target) return false;
@@ -189,13 +206,23 @@ export default class WeaponTestingLab {
     if (applied <= 0) return false;
 
     const metrics = session.metrics;
+    metrics.dummyDamage ??= 0;
+    metrics.damageByType ??= {};
+    metrics.damageBreakdownEvents ??= [];
     const targetKind = resolveTargetKind(target);
     const targetId = resolveTargetId(target, `target-${Object.keys(metrics.targets).length + 1}`);
+    const isDummy = targetKind === "trainingDummy";
     const existing = metrics.targets[targetId] ?? {
       id: targetId,
       kind: targetKind,
-      initialHealth: finite(target.maxHealth, finite(target.health) + applied),
-      finalHealth: finite(target.health),
+      healthMode: isDummy ? (target.healthMode ?? "infinite") : null,
+      defenseProfileId: isDummy ? (target.profileId ?? "custom") : null,
+      defenseConfig: isDummy ? clone(target.damageDefense ?? {}) : null,
+      defenseSnapshots: [],
+      initialHealth: isDummy && target.healthMode === "infinite"
+        ? null
+        : finite(target.maxHealth, finite(target.health) + applied),
+      finalHealth: isDummy && target.healthMode === "infinite" ? null : finite(target.health),
       totalDamage: 0,
       hitCount: 0,
       firstHitAt: timestamp,
@@ -203,15 +230,54 @@ export default class WeaponTestingLab {
       killed: false,
       timeToKillMs: null,
       phases: {},
+      damageByType: {},
+      lastBreakdown: null,
     };
+
+    if (isDummy) {
+      existing.defenseProfileId = target.profileId ?? "custom";
+      existing.defenseConfig = clone(target.damageDefense ?? {});
+      existing.defenseSnapshots ??= [];
+      const defenseSnapshot = {
+        profileId: target.profileId ?? "custom",
+        config: clone(target.damageDefense ?? {}),
+      };
+      const snapshotKey = JSON.stringify(defenseSnapshot);
+      if (!existing.defenseSnapshots.some(snapshot => JSON.stringify(snapshot) === snapshotKey)) {
+        existing.defenseSnapshots.push(defenseSnapshot);
+      }
+    }
 
     existing.totalDamage += applied;
     existing.hitCount += 1;
     existing.lastHitAt = timestamp;
-    existing.finalHealth = Math.max(0, finite(target.health));
+    existing.finalHealth = isDummy && target.healthMode === "infinite"
+      ? null
+      : Math.max(0, finite(target.health));
     if (phase) existing.phases[phase] = (existing.phases[phase] ?? 0) + applied;
+    const resolvedDamageType = typeof damageType === "string" ? damageType : "unknown";
+    existing.damageByType[resolvedDamageType] = (existing.damageByType[resolvedDamageType] ?? 0) + applied;
+    existing.lastBreakdown = damageResolution ? clone(damageResolution) : null;
+    metrics.damageByType[resolvedDamageType] = (metrics.damageByType[resolvedDamageType] ?? 0) + applied;
+    if (damageResolution) {
+      metrics.damageBreakdownEvents.push({
+        targetId,
+        targetKind,
+        damageType: resolvedDamageType,
+        phase,
+        requestedDamage: Math.max(0, finite(requestedDamage)),
+        appliedDamage: applied,
+        resolution: clone(damageResolution),
+        targetDefense: isDummy ? {
+          profileId: target.profileId ?? "custom",
+          config: clone(target.damageDefense ?? {}),
+        } : null,
+        timestamp,
+      });
+      if (metrics.damageBreakdownEvents.length > 300) metrics.damageBreakdownEvents.shift();
+    }
 
-    const killedNow = Boolean(target.isDead || target.health <= 0);
+    const killedNow = Boolean(!isDummy && (target.isDead || target.health <= 0));
     if (killedNow && !existing.killed) {
       existing.killed = true;
       existing.timeToKillMs = Math.max(0, timestamp - existing.firstHitAt);
@@ -225,6 +291,7 @@ export default class WeaponTestingLab {
     metrics.highestHit = Math.max(metrics.highestHit, applied);
     if (targetKind === "boss") metrics.bossDamage += applied;
     else if (targetKind === "enemy") metrics.enemyDamage += applied;
+    else if (targetKind === "trainingDummy") metrics.dummyDamage += applied;
     this.updateElapsed(session, timestamp);
     this.persist();
     return true;
@@ -249,6 +316,8 @@ export default class WeaponTestingLab {
     const damage = Math.max(0, finite(result.damage));
     if (damage <= 0) return false;
     session.metrics.environmentDamage += damage;
+    const damageType = result.damageResolution?.damageType ?? "unknown";
+    session.metrics.damageByType[damageType] = (session.metrics.damageByType[damageType] ?? 0) + damage;
     this.updateElapsed(session, timestamp);
     this.persist();
     return true;
@@ -273,6 +342,8 @@ export default class WeaponTestingLab {
       hits: session.metrics.damageEvents,
       kills: session.metrics.kills,
       ammoConsumed: session.metrics.ammoConsumed,
+      dummyDamage: session.metrics.dummyDamage ?? 0,
+      damageByType: clone(session.metrics.damageByType ?? {}),
     };
   }
 

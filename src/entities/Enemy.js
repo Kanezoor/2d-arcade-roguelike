@@ -361,10 +361,9 @@ export default class Enemy {
       return false;
     }
 
-    const protectionMultiplier = Number.isFinite(this.damageTakenMultiplier)
-      ? Math.max(0, Math.min(1, this.damageTakenMultiplier))
-      : 1;
-    const effectiveDamage = Math.max(0, context.baseDamage * protectionMultiplier);
+    const effectiveDamage = Math.max(0, Number.isFinite(context.finalDamage)
+      ? context.finalDamage
+      : context.baseDamage);
     this.health -= effectiveDamage;
 
     createParticles(

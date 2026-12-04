@@ -86,7 +86,10 @@ export default class Boss {
 
     if (this.isDead) return;
 
-    this.health -= context.baseDamage;
+    const effectiveDamage = Number.isFinite(context.finalDamage)
+      ? context.finalDamage
+      : context.baseDamage;
+    this.health -= effectiveDamage;
 
     if (this.health <= 0) {
       this.health = 0;

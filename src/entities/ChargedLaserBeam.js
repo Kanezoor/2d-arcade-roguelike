@@ -91,6 +91,7 @@ export default class ChargedLaserBeam {
 
       DamageSystem.apply(new DamageContext({
         source: this,
+        weapon: this.weapon ?? this.owner.activeWeapon ?? null,
         target: enemySprite.enemy,
         baseDamage: damage,
         type: DamageType.LASER,
@@ -106,12 +107,30 @@ export default class ChargedLaserBeam {
 
       DamageSystem.apply(new DamageContext({
         source: this,
+        weapon: this.weapon ?? this.owner.activeWeapon ?? null,
         target: bossSprite.boss,
         baseDamage: damage,
         type: DamageType.LASER,
         hitX: startX,
         hitY: startY,
         knockBackStrength: knockbackStrength,
+      }));
+    });
+
+    this.scene.trainingDummies?.getChildren?.().forEach(dummySprite => {
+      const dummy = dummySprite?.trainingDummy;
+      if (!dummySprite?.active || !dummy?.active || dummy.isDepleted) return;
+      if (!lineIntersectsExpandedBounds(line, dummySprite.getBounds(), width / 2)) return;
+      DamageSystem.apply(new DamageContext({
+        source: this,
+        weapon: this.weapon ?? this.owner.activeWeapon ?? null,
+        target: dummy,
+        baseDamage: damage,
+        type: DamageType.LASER,
+        hitX: startX,
+        hitY: startY,
+        knockBackStrength: 0,
+        weaponPhase: "charged-pulse",
       }));
     });
 
