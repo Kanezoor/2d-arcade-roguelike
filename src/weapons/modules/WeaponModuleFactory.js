@@ -15,6 +15,10 @@ import LaserBeamWidthEnhancerModule from "./LaserBeamWidthEnhancerModule.js";
 import LaserDamageAmplifierModule from "./LaserDamageAmplifierModule.js";
 import LaserEnergyRegulatorModule from "./LaserEnergyRegulatorModule.js";
 import LaserRangeLensModule from "./LaserRangeLensModule.js";
+import IncendiaryRoundsModule from "./IncendiaryRoundsModule.js";
+import CorrosivePayloadModule from "./CorrosivePayloadModule.js";
+import RadioactiveEmitterModule from "./RadioactiveEmitterModule.js";
+import ChainLightningCoilModule from "./ChainLightningCoilModule.js";
 
 export default class WeaponModuleFactory {
 
@@ -54,6 +58,14 @@ export default class WeaponModuleFactory {
         return new LaserEnergyRegulatorModule(weapon);
       case "laserRangeLens":
         return new LaserRangeLensModule(weapon);
+      case "incendiaryRounds":
+        return new IncendiaryRoundsModule(weapon);
+      case "corrosivePayload":
+        return new CorrosivePayloadModule(weapon);
+      case "radioactiveEmitter":
+        return new RadioactiveEmitterModule(weapon);
+      case "chainLightningCoil":
+        return new ChainLightningCoilModule(weapon);
       default:
         console.warn(
           `Unknown weapon module: ${id}`

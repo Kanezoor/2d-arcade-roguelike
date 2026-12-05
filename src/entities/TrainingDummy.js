@@ -97,7 +97,11 @@ export default class TrainingDummy {
     const statusLine = this.activeStatusEffects?.size
       ? [...this.activeStatusEffects.values()].map(effect => `${effect.label ?? effect.id}${effect.stacks > 1 ? ` x${effect.stacks}` : ""}`).join(", ")
       : "No active effects";
-    return `${this.name}\n${health}\nΣ ${this.totalDamage.toFixed(1)}  |  Hits ${this.hitCount}\n${statusLine}`;
+    const interactions = this.scene?.statusEffectSystem?.getActiveInteractions?.(this) ?? [];
+    const interactionLine = interactions.length
+      ? `\n✦ ${interactions.map(interaction => interaction.label).join(", ")}`
+      : "";
+    return `${this.name}\n${health}\nΣ ${this.totalDamage.toFixed(1)}  |  Hits ${this.hitCount}\n${statusLine}${interactionLine}`;
   }
 
   refreshDisplay() {

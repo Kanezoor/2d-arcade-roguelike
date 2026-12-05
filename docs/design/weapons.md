@@ -370,3 +370,13 @@ The weapon system should satisfy the following goals:
 
 If a new weapon requires copying large amounts of code,
 the architecture should be reconsidered.
+## Status Payload Modules
+
+Status effects are added to weapons through optional module payloads rather than
+being granted automatically by a base weapon definition. The initial integrated
+payload set includes Incendiary Rounds and Corrosive Payload for ballistic
+weapons, plus Radioactive Emitter and Chain Lightning Coil for laser weapons.
+Payload modules use the shared status-effect runtime and remain subject to
+positive-hit gating, target resistance/immunity and effect reapplication
+cooldowns. Module combinations may provide derived synergies without storing a
+separate mutable synergy state on the weapon.

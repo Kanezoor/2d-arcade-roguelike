@@ -109,7 +109,8 @@ export default class DamageContext {
     this.statusEffectPayload = statusEffectPayload && typeof statusEffectPayload === "object"
       ? structuredClone(statusEffectPayload)
       : null;
-    const inheritedStatusEffects = statusEffects ?? this.weapon?.statusEffects ??
+    const inheritedStatusEffects = statusEffects ??
+      this.weapon?.getEffectiveStatusEffects?.() ?? this.weapon?.statusEffects ??
       this.source?.projectile?.statusEffects ?? this.source?.statusEffects ?? [];
     this.statusEffects = Array.isArray(inheritedStatusEffects)
       ? structuredClone(inheritedStatusEffects)

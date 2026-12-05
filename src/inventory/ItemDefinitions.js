@@ -162,6 +162,42 @@ export const ITEM_DEFINITIONS = {
     ],
   },
 
+  incendiaryRounds: {
+    id: 'incendiaryRounds',
+    name: 'Incendiary Rounds',
+    description: 'Adds a 22% chance to inflict Burn on a successful ballistic hit.',
+    category: 'weaponModule',
+    moduleId: 'incendiaryRounds',
+    footprint: [[0, 0]],
+  },
+
+  corrosivePayload: {
+    id: 'corrosivePayload',
+    name: 'Corrosive Payload',
+    description: 'Adds a 16% chance to inflict Corrosion on a successful ballistic hit.',
+    category: 'weaponModule',
+    moduleId: 'corrosivePayload',
+    footprint: [[0, 0]],
+  },
+
+  radioactiveEmitter: {
+    id: 'radioactiveEmitter',
+    name: 'Radioactive Emitter',
+    description: 'Adds a 14% chance to inflict Radiation on a successful laser hit.',
+    category: 'weaponModule',
+    moduleId: 'radioactiveEmitter',
+    footprint: [[0, 0]],
+  },
+
+  chainLightningCoil: {
+    id: 'chainLightningCoil',
+    name: 'Chain Lightning Coil',
+    description: 'Adds an 8% chance to inflict Shock on a successful laser hit.',
+    category: 'weaponModule',
+    moduleId: 'chainLightningCoil',
+    footprint: [[0, 0]],
+  },
+
   medkit: {
     id: 'medkit',
     name: 'Medkit',

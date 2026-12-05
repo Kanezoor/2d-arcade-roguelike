@@ -144,6 +144,29 @@ export class GameScene extends Phaser.Scene {
       2,
       1
     );
+    // Temporary H.14.4.9 status-module test set. These are carried for
+    // integration testing; production loot distribution remains a later step.
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.incendiaryRounds),
+      1,
+      1
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.corrosivePayload),
+      3,
+      1
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.radioactiveEmitter),
+      5,
+      1
+    );
+    this.player.inventory.addItem(
+      new InventoryItem(ITEM_DEFINITIONS.chainLightningCoil),
+      6,
+      1
+    );
+
     // Laser Range Lens is no longer offered for the current three laser designs.
     // Its definition/factory remain for backward compatibility with old snapshots.
 

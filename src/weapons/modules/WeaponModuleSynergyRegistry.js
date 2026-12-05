@@ -67,6 +67,38 @@ const SYNERGIES = Object.freeze([
     },
   },
   {
+    id: "thermochemicalPayload",
+    name: "Thermochemical Payload",
+    description: "Incendiary Rounds + Corrosive Payload: improves the chance to establish both Burn and Corrosion on ballistic hits.",
+    requiredModules: ["incendiaryRounds", "corrosivePayload"],
+    weaponFamilies: ["ballistic"],
+    effects: {
+      modifyStatusEffects(statusEffects) {
+        for (const effect of statusEffects) {
+          if (["burn", "corrosion"].includes(effect?.id) && Number.isFinite(effect.chance)) {
+            effect.chance = Math.min(1, effect.chance * 1.15);
+          }
+        }
+      },
+    },
+  },
+  {
+    id: "ionCascade",
+    name: "Ion Cascade",
+    description: "Radioactive Emitter + Chain Lightning Coil: improves Radiation and Shock application on laser hits.",
+    requiredModules: ["radioactiveEmitter", "chainLightningCoil"],
+    weaponFamilies: ["laser"],
+    effects: {
+      modifyStatusEffects(statusEffects) {
+        for (const effect of statusEffects) {
+          if (["radiation", "shock"].includes(effect?.id) && Number.isFinite(effect.chance)) {
+            effect.chance = Math.min(1, effect.chance * 1.15);
+          }
+        }
+      },
+    },
+  },
+  {
     id: "rapidAcquisition",
     name: "Rapid Acquisition",
     description: "Rapid Ignition Coil + Gyroscopic Stabilizer: shortens startup and improves barrel tracking.",

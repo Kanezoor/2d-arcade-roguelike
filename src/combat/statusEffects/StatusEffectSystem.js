@@ -1,6 +1,7 @@
 import DamageContext from "../DamageContext.js";
 import DamageSystem from "../DamageSystem.js";
 import { statusEffectRegistry } from "./StatusEffectRegistry.js";
+import { statusEffectInteractionRegistry } from "./StatusEffectInteractionRegistry.js";
 
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -37,10 +38,15 @@ function asArray(value) {
  * through DamageSystem, and never maintain a second health/damage pipeline.
  */
 export default class StatusEffectSystem {
-  constructor(scene, { registry = statusEffectRegistry, random = Math.random } = {}) {
+  constructor(scene, {
+    registry = statusEffectRegistry,
+    interactionRegistry = statusEffectInteractionRegistry,
+    random = Math.random,
+  } = {}) {
     if (!scene) throw new TypeError("StatusEffectSystem requires a scene.");
     this.scene = scene;
     this.registry = registry;
+    this.interactionRegistry = interactionRegistry;
     this.random = random;
     this.targets = new Map();
     this.clockNow = finite(scene?.time?.now, 0);
@@ -178,8 +184,9 @@ export default class StatusEffectSystem {
 
   applyFromHit(target, rawSpecs, context = {}) {
     const specs = asArray(rawSpecs).map(normalizeSpec).filter(Boolean);
+    const orderedSpecs = this.interactionRegistry.getApplicationOrder(specs);
     const results = [];
-    for (const spec of specs) {
+    for (const spec of orderedSpecs) {
       results.push(this.apply(target, spec, context));
     }
     return results;
@@ -188,7 +195,11 @@ export default class StatusEffectSystem {
   applyShockChain(primaryTarget, definition, spec, context, primaryResistance) {
     const origin = getPosition(primaryTarget);
     if (!origin) return [];
-    const radius = Math.max(0, finite(spec.chainRadius, definition.chainRadius));
+    const interaction = this.interactionRegistry.getShockChainModifiers(
+      this.getTargetEffects(primaryTarget),
+      this.now(),
+    );
+    const radius = Math.max(0, finite(spec.chainRadius, definition.chainRadius)) * interaction.radiusMultiplier;
     const maxTargets = Math.max(0, Math.floor(finite(spec.maxChainTargets, definition.maxChainTargets)));
     if (radius <= 0 || maxTargets <= 0) return [];
 
@@ -206,7 +217,7 @@ export default class StatusEffectSystem {
 
     const appliedTargets = [];
     const sourceDamage = Math.max(0, finite(context.appliedDamage, finite(context.baseDamage, 0)));
-    const ratio = Math.max(0, finite(spec.chainDamageRatio, definition.chainDamageRatio));
+    const ratio = Math.max(0, finite(spec.chainDamageRatio, definition.chainDamageRatio)) * interaction.damageMultiplier;
     const minimum = Math.max(0, finite(spec.minimumChainDamage, definition.minimumChainDamage));
     const chainDamage = Math.max(minimum, sourceDamage * ratio) * (1 - primaryResistance);
     const source = context.weapon?.owner ?? context.source ?? null;
@@ -285,6 +296,10 @@ export default class StatusEffectSystem {
       }));
   }
 
+  getActiveInteractions(target) {
+    return this.interactionRegistry.getActive(this.getTargetEffects(target), this.now());
+  }
+
   isStunned(target, now = this.now()) {
     return finite(target?.statusStunnedUntil) > now;
   }
@@ -309,7 +324,8 @@ export default class StatusEffectSystem {
     }
 
     const labels = active.map(entry => `${entry.label ?? entry.id}${entry.stacks > 1 ? ` x${entry.stacks}` : ""}`);
-    const text = labels.join(" · ");
+    const interactions = this.interactionRegistry.getActive(effects, now).map(entry => `✦ ${entry.label}`);
+    const text = [...labels, ...interactions].join(" · ");
     if (!target.statusEffectIndicator) {
       const indicator = this.scene.add.text(sprite.x, sprite.y, text, {
         fontFamily: "monospace",
@@ -361,7 +377,8 @@ export default class StatusEffectSystem {
             entry.nextTickAt <= entry.expiresAt &&
             ticks < this.maxCatchUpTicksPerEffect
           ) {
-            const tickDamage = entry.damagePerTick * entry.stacks * entry.potencyMultiplier;
+            const interactionMultiplier = this.interactionRegistry.getDamageMultiplier(effects, effectId, now);
+            const tickDamage = entry.damagePerTick * entry.stacks * entry.potencyMultiplier * interactionMultiplier;
             if (tickDamage > 0 && isAliveTarget(target)) {
               DamageSystem.apply(new DamageContext({
                 source: entry.weapon?.owner ?? entry.source,

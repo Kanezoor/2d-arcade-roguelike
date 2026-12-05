@@ -166,6 +166,56 @@ export default class Weapon {
     return true;
   }
 
+  /**
+   * Resolve immutable weapon-definition procs and installed module procs into
+   * one deterministic on-hit list. Duplicate effect sources combine their
+   * independent proc chances instead of attempting multiple applications in
+   * the same hit event.
+   */
+  getEffectiveStatusEffects() {
+    const candidates = [];
+    const append = value => {
+      if (Array.isArray(value)) candidates.push(...value);
+      else if (value != null) candidates.push(value);
+    };
+
+    append(this.statusEffects);
+    const orderedModules = this.modules.slice().sort((left, right) =>
+      String(left?.id).localeCompare(String(right?.id))
+    );
+    for (const module of orderedModules) append(module?.getStatusEffects?.());
+
+    const merged = new Map();
+    for (const raw of candidates) {
+      const spec = typeof raw === "string" ? { id: raw } : raw;
+      if (!spec || typeof spec !== "object" || typeof spec.id !== "string") continue;
+      const id = spec.id.trim().toLowerCase();
+      if (!id) continue;
+      const chance = Number.isFinite(spec.chance)
+        ? Phaser.Math.Clamp(spec.chance, 0, 1)
+        : 1;
+      const previous = merged.get(id);
+      if (!previous) {
+        merged.set(id, { ...structuredClone(spec), id, chance });
+        continue;
+      }
+      previous.chance = 1 - (1 - previous.chance) * (1 - chance);
+      previous.stacks = Math.max(
+        Math.max(1, Math.floor(previous.stacks ?? 1)),
+        Math.max(1, Math.floor(spec.stacks ?? 1)),
+      );
+      for (const [key, value] of Object.entries(spec)) {
+        if (key !== "id" && key !== "chance" && key !== "stacks" && previous[key] === undefined) {
+          previous[key] = structuredClone(value);
+        }
+      }
+    }
+
+    const result = [...merged.values()];
+    this.applyModuleStatModifiers("modifyStatusEffects", result);
+    return result;
+  }
+
   get displayName() {
     let weaponName = this.baseName;
     if (this.affix?.name) {
@@ -232,8 +282,9 @@ export default class Weapon {
       entries.push({ label: "Move speed while firing", value: `${fixed(handling.firingMovementMultiplier * 100, 0)}%` });
       entries.push({ label: "Aim rotation", value: `${fixed(handling.aimRotationDegPerSecond, 0)}°/s` });
     }
-    if (Array.isArray(this.statusEffects) && this.statusEffects.length > 0) {
-      const statusSummary = this.statusEffects.map(effect => {
+    const effectiveStatusEffects = this.getEffectiveStatusEffects();
+    if (effectiveStatusEffects.length > 0) {
+      const statusSummary = effectiveStatusEffects.map(effect => {
         const id = String(effect?.id ?? "status").replace(/[-_]/g, " ");
         const chance = Number.isFinite(effect?.chance) ? Math.max(0, Math.min(1, effect.chance)) : 1;
         return `${id}${chance < 1 ? ` (${fixed(chance * 100, 0)}%)` : ""}`;
@@ -601,7 +652,7 @@ export default class Weapon {
     );
 
     projectile.weapon = this;
-    projectile.statusEffects = structuredClone(this.statusEffects ?? []);
+    projectile.statusEffects = this.getEffectiveStatusEffects();
     if (projectile.sprite) {
       projectile.sprite.weapon = this;
       projectile.sprite.statusEffects = projectile.statusEffects;

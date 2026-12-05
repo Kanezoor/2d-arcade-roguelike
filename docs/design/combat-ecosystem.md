@@ -161,3 +161,14 @@ Bosses should challenge the player's understanding of mechanics rather than simp
 Bosses should reward preparation, observation, and adaptation.
 
 Every boss should ideally test different aspects of the player's build.
+### Initial Status Interactions
+
+The first reusable interactions are target-state combinations:
+
+- **Thermal Decomposition:** Burn ticks are stronger while Corrosion is active.
+- **Ionized Conduction:** Shock chains extend farther and deal more chain damage
+  while Radiation is active.
+
+Interactions are active only while all required effects coexist on the same
+target. They are resolved centrally rather than implemented in individual
+weapon classes.

@@ -35,7 +35,9 @@ function getWeaponSnapshot(weapon) {
     moduleIds: (weapon?.modules ?? []).map(module => module?.id).filter(Boolean).sort(),
     activeSynergies: (weapon?.getActiveModuleSynergies?.() ?? []).map(item => item.id).sort(),
     damageComponents: Array.isArray(weapon?.damageComponents) ? clone(weapon.damageComponents) : null,
-    statusEffects: Array.isArray(weapon?.statusEffects) ? clone(weapon.statusEffects) : [],
+    statusEffects: Array.isArray(weapon?.getEffectiveStatusEffects?.())
+      ? clone(weapon.getEffectiveStatusEffects())
+      : Array.isArray(weapon?.statusEffects) ? clone(weapon.statusEffects) : [],
     variantSnapshot: variant ? clone(variant) : null,
     effectiveStats: getEffectiveStats(weapon),
     displayedStats: (weapon?.getStatDisplayEntries?.() ?? []).map(entry => ({ label: entry.label, value: entry.value })),
