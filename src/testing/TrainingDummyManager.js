@@ -14,6 +14,8 @@ export default class TrainingDummyManager {
     this.nextId = 1;
     this.profileIds = listTrainingDummyDefenseProfiles().map(profile => profile.id);
     this.activeProfileId = "unarmored";
+    this.defaultHealthMode = "infinite";
+    this.defaultMaxHealth = 1000;
   }
 
   get currentProfile() {
@@ -82,8 +84,8 @@ export default class TrainingDummyManager {
       name: options.name ?? "Training Dummy",
       profileId: options.profileId ?? this.activeProfileId,
       defense,
-      healthMode: options.healthMode ?? "infinite",
-      maxHealth: options.maxHealth ?? 1000,
+      healthMode: options.healthMode ?? this.defaultHealthMode,
+      maxHealth: options.maxHealth ?? this.defaultMaxHealth,
       autoResetDelayMs: options.autoResetDelayMs ?? 1200,
       statusEffects: options.statusEffects,
     });
@@ -143,6 +145,37 @@ export default class TrainingDummyManager {
 
   setAllDefenses(defenseConfig, profileId = "custom") {
     return this.getDummies().map(dummy => dummy.setDefenseConfig(defenseConfig, { replace: true, profileId }));
+  }
+
+
+  setHealthModeAll(healthMode) {
+    if (!["infinite", "finite", "resetting"].includes(healthMode)) return false;
+    this.defaultHealthMode = healthMode;
+    return this.configureAll({ healthMode, maxHealth: this.defaultMaxHealth });
+  }
+
+  cycleHealthMode() {
+    const modes = ["infinite", "finite", "resetting"];
+    const current = modes.indexOf(this.defaultHealthMode);
+    const next = modes[(current + 1) % modes.length];
+    this.setHealthModeAll(next);
+    return next;
+  }
+
+  setMaxHealthAll(maxHealth) {
+    if (!Number.isFinite(maxHealth) || maxHealth <= 0) return false;
+    this.defaultMaxHealth = Math.max(1, maxHealth);
+    this.configureAll({ maxHealth: this.defaultMaxHealth });
+    return this.defaultMaxHealth;
+  }
+
+  adjustMaxHealthAll(multiplier) {
+    if (!Number.isFinite(multiplier) || multiplier <= 0) return false;
+    return this.setMaxHealthAll(Math.max(1, Math.round(this.defaultMaxHealth * multiplier)));
+  }
+
+  resetAllHealth({ clearDamageHistory = false } = {}) {
+    return this.getDummies().map(dummy => dummy.reset({ clearDamageHistory }));
   }
 
   update(_delta, now = this.scene?.time?.now ?? 0) {

@@ -5,12 +5,8 @@ const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallbac
 const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
 
 function resolveWeapon(context) {
-  return context?.weapon ??
-    context?.source?.weapon ??
-    context?.source?.projectile?.weapon ??
-    context?.source?.projectile?.owner?.activeWeapon ??
-    context?.source?.owner?.activeWeapon ??
-    null;
+  return context?.weapon ?? context?.source?.weapon ?? context?.source?.projectile?.weapon ??
+    context?.source?.projectile?.owner?.activeWeapon ?? context?.source?.owner?.activeWeapon ?? null;
 }
 
 function getDefenseProfile(target) {
@@ -18,24 +14,36 @@ function getDefenseProfile(target) {
   return profile && typeof profile === "object" && !Array.isArray(profile) ? profile : {};
 }
 
-function getTypeValue(map, type, family, fallback = 0) {
+function getTypeValue(map, type, family, defenseFamily = family, fallback = 0) {
   if (!map || typeof map !== "object") return fallback;
-  // An exact damage-type rule takes precedence. A family rule provides a
-  // convenient default (for example energy resistance also covers laser).
   const exact = map[type];
   if (Number.isFinite(exact)) return exact;
+  const defenseFamilyValue = map[defenseFamily];
+  if (Number.isFinite(defenseFamilyValue)) return defenseFamilyValue;
   const familyValue = map[family];
   return Number.isFinite(familyValue) ? familyValue : fallback;
 }
 
-function includesType(list, type, family) {
+function getFamilyArmorValue(map, type, defenseFamily, broadFamily) {
+  if (!map || typeof map !== "object") return 0;
+  const defenseValue = map[defenseFamily];
+  if (Number.isFinite(defenseValue)) return Math.max(0, defenseValue);
+  const legacyFamilyValue = map[broadFamily];
+  if (Number.isFinite(legacyFamilyValue)) return Math.max(0, legacyFamilyValue);
+  const exactTypeValue = map[type];
+  return Number.isFinite(exactTypeValue) ? Math.max(0, exactTypeValue) : 0;
+}
+
+function includesType(list, type, family, defenseFamily) {
   if (Array.isArray(list)) {
     return list.some(item => {
       const normalized = String(item).toLowerCase();
-      return normalized === type || normalized === family;
+      return normalized === type || normalized === family || normalized === defenseFamily;
     });
   }
-  if (list && typeof list === "object") return Boolean(list[type] ?? list[family]);
+  if (list && typeof list === "object") {
+    return Boolean(list[type] ?? list[defenseFamily] ?? list[family]);
+  }
   return false;
 }
 
@@ -43,13 +51,91 @@ function includesType(list, type, family) {
  * Central, data-driven damage calculation.
  * Resistance values are fractions prevented (0.25 = 25% reduction).
  * Vulnerability values are extra damage fractions (0.5 = 50% more damage).
- * typeMultipliers are direct multipliers and are applied after resistance/vulnerability.
+ *
+ * `flatArmor` is universal. `flatArmorByFamily` is selected by the precise
+ * defense family in DamageTypeRegistry (laser -> energy, fire -> thermal),
+ * and `flatArmorByType` adds an optional exact-type layer. Applicable layers
+ * are additive before armor penetration is applied.
  */
 export default class DamageSystem {
   static calculate(context) {
+    const components = Array.isArray(context?.damageComponents) ? context.damageComponents : null;
+    if (!components?.length) return this.calculateSingle(context);
+
+    const results = components.map(component => {
+      const componentContext = {
+        ...context,
+        type: component.type,
+        baseDamage: Math.max(0, finite(component.baseDamage)),
+        damageMultiplier: Number.isFinite(component.damageMultiplier)
+          ? component.damageMultiplier : context.damageMultiplier,
+        critical: typeof component.critical === "boolean" ? component.critical : context.critical,
+        criticalMultiplier: Number.isFinite(component.criticalMultiplier)
+          ? component.criticalMultiplier : context.criticalMultiplier,
+        armorPenetration: Number.isFinite(component.armorPenetration)
+          ? component.armorPenetration : context.armorPenetration,
+        armorPenetrationPercent: Number.isFinite(component.armorPenetrationPercent)
+          ? component.armorPenetrationPercent : context.armorPenetrationPercent,
+        damageComponents: null,
+      };
+      return this.calculateSingle(componentContext);
+    });
+
+    const sum = key => results.reduce((total, result) => {
+      const value = key.split(".").reduce((current, part) => current?.[part], result);
+      return total + finite(value);
+    }, 0);
+    if (results.length === 1) {
+      return { ...results[0], components: [{ ...results[0], componentIndex: 0, componentType: results[0].damageType }] };
+    }
+    const uniqueFamilies = [...new Set(results.map(result => result.damageFamily))];
+    const uniqueDefenseFamilies = [...new Set(results.map(result => result.defenseFamily))];
+    const isHybrid = results.length > 1;
+    const finalDamage = sum("finalDamage");
+    return {
+      damageType: isHybrid ? "hybrid" : results[0].damageType,
+      damageFamily: uniqueFamilies.length === 1 ? uniqueFamilies[0] : "hybrid",
+      defenseFamily: uniqueDefenseFamilies.length === 1 ? uniqueDefenseFamilies[0] : null,
+      isHybrid,
+      rawDamage: sum("rawDamage"),
+      preDefenseDamage: sum("preDefenseDamage"),
+      flatArmor: sum("flatArmor"),
+      flatArmorBreakdown: {
+        universal: sum("flatArmorBreakdown.universal"),
+        family: sum("flatArmorBreakdown.family"),
+        type: sum("flatArmorBreakdown.type"),
+      },
+      armorPenetration: sum("armorPenetration"),
+      effectiveFlatArmor: sum("effectiveFlatArmor"),
+      damageAfterArmor: sum("damageAfterArmor"),
+      resistance: isHybrid ? null : results[0].resistance,
+      resistanceMultiplier: isHybrid ? null : results[0].resistanceMultiplier,
+      vulnerability: null,
+      vulnerabilityMultiplier: null,
+      typeMultiplier: null,
+      globalDefenseMultiplier: results.every(result => result.globalDefenseMultiplier === results[0].globalDefenseMultiplier)
+        ? results[0].globalDefenseMultiplier : null,
+      targetProtectionMultiplier: results.every(result => result.targetProtectionMultiplier === results[0].targetProtectionMultiplier)
+        ? results[0].targetProtectionMultiplier : null,
+      immune: results.every(result => result.immune),
+      isDamageOverTime: Boolean(context?.isDamageOverTime),
+      dotFlatArmorMode: results.every(result => result.dotFlatArmorMode === "apply") ? "apply" : "ignore",
+      mitigatedDamage: sum("mitigatedDamage"),
+      finalDamage: finalDamage < EPSILON ? 0 : finalDamage,
+      components: results.map((result, index) => ({
+        ...result,
+        componentIndex: index,
+        componentType: result.damageType,
+      })),
+    };
+  }
+
+  static calculateSingle(context) {
     const target = context?.target ?? null;
     const damageType = damageTypeRegistry.normalize(context?.type ?? "physical");
-    const damageFamily = damageTypeRegistry.get(damageType).family;
+    const typeDefinition = damageTypeRegistry.get(damageType);
+    const damageFamily = typeDefinition.family;
+    const defenseFamily = typeDefinition.defenseFamily ?? damageFamily;
     const rawDamage = Math.max(0, finite(context?.baseDamage));
     const offensiveMultiplier = Math.max(0, finite(context?.damageMultiplier, 1));
     const criticalMultiplier = context?.critical
@@ -60,29 +146,34 @@ export default class DamageSystem {
     const profile = context?.bypassDefense ? {} : getDefenseProfile(target);
     const defenseEnabled = profile.enabled !== false && !context?.bypassDefense;
     const dotFlatArmorMode = profile.dotFlatArmorMode === "apply" ? "apply" : "ignore";
-    const rawFlatArmor = defenseEnabled && !context?.bypassArmor &&
-      (!context?.isDamageOverTime || dotFlatArmorMode === "apply")
-      ? Math.max(0, finite(profile.flatArmor))
+    const canApplyArmor = defenseEnabled && !context?.bypassArmor &&
+      (!context?.isDamageOverTime || dotFlatArmorMode === "apply");
+    const universalFlatArmor = canApplyArmor ? Math.max(0, finite(profile.flatArmor)) : 0;
+    const familyFlatArmor = canApplyArmor
+      ? getFamilyArmorValue(profile.flatArmorByFamily, damageType, defenseFamily, damageFamily)
       : 0;
+    const typeFlatArmor = canApplyArmor
+      ? Math.max(0, finite(profile.flatArmorByType?.[damageType]))
+      : 0;
+    const rawFlatArmor = universalFlatArmor + familyFlatArmor + typeFlatArmor;
     const armorAfterPercentPenetration = rawFlatArmor * (1 - clamp(finite(context?.armorPenetrationPercent), 0, 1));
     const effectiveFlatArmor = Math.max(0, armorAfterPercentPenetration - Math.max(0, finite(context?.armorPenetration)));
     const damageAfterArmor = Math.max(0, preDefenseDamage - effectiveFlatArmor);
 
-    const immune = defenseEnabled && !context?.bypassResistance && includesType(profile.immunities, damageType, damageFamily);
+    const immune = defenseEnabled && !context?.bypassResistance &&
+      includesType(profile.immunities, damageType, damageFamily, defenseFamily);
     const resistance = defenseEnabled && !context?.bypassResistance
-      ? clamp(getTypeValue(profile.resistances, damageType, damageFamily, 0), 0, 1)
+      ? clamp(getTypeValue(profile.resistances, damageType, damageFamily, defenseFamily, 0), 0, 1)
       : 0;
     const vulnerability = defenseEnabled && !context?.bypassResistance
-      ? Math.max(0, getTypeValue(profile.vulnerabilities, damageType, damageFamily, 0))
+      ? Math.max(0, getTypeValue(profile.vulnerabilities, damageType, damageFamily, defenseFamily, 0))
       : 0;
     const typeMultiplier = defenseEnabled && !context?.bypassResistance
-      ? Math.max(0, getTypeValue(profile.typeMultipliers, damageType, damageFamily, 1))
+      ? Math.max(0, getTypeValue(profile.typeMultipliers, damageType, damageFamily, defenseFamily, 1))
       : 1;
     const globalDefenseMultiplier = defenseEnabled
       ? Math.max(0, finite(profile.globalMultiplier, 1))
       : 1;
-    // Guardian aura and similar temporary target-side protection now live in
-    // the same resolution pipeline rather than being applied inside Enemy.
     const targetProtectionMultiplier = defenseEnabled
       ? Math.max(0, finite(target?.damageTakenMultiplier, 1))
       : 1;
@@ -94,11 +185,18 @@ export default class DamageSystem {
     return {
       damageType,
       damageFamily,
+      defenseFamily,
+      isHybrid: false,
       rawDamage,
       offensiveMultiplier,
       criticalMultiplier,
       preDefenseDamage,
       flatArmor: rawFlatArmor,
+      flatArmorBreakdown: {
+        universal: universalFlatArmor,
+        family: familyFlatArmor,
+        type: typeFlatArmor,
+      },
       armorPenetration: Math.max(0, rawFlatArmor - effectiveFlatArmor),
       effectiveFlatArmor,
       damageAfterArmor,
@@ -114,13 +212,12 @@ export default class DamageSystem {
       dotFlatArmorMode,
       finalDamage: finalDamage < EPSILON ? 0 : finalDamage,
       mitigatedDamage: Math.max(0, rawDamage - finalDamage),
+      components: null,
     };
   }
 
   static apply(context) {
-    if (!context?.target || typeof context.target.takeDamage !== "function") {
-      return false;
-    }
+    if (!context?.target || typeof context.target.takeDamage !== "function") return false;
 
     const weapon = resolveWeapon(context);
     const target = context.target;
@@ -145,10 +242,7 @@ export default class DamageSystem {
       : 0;
     const appliedDamage = beforeHealth !== null ? healthDelta : reportedDamage;
     context.appliedDamage = appliedDamage;
-    target.lastDamageResolution = {
-      ...resolution,
-      appliedDamage,
-    };
+    target.lastDamageResolution = { ...resolution, appliedDamage };
 
     if (weapon && appliedDamage > 0 && this.isWeaponDamageTarget(target)) {
       const scene = weapon.scene ?? target.scene ?? context.source?.scene ?? null;
@@ -166,15 +260,11 @@ export default class DamageSystem {
   }
 
   static isWeaponDamageTarget(target) {
-    return Boolean(
-      target && (
-        target.isTrainingDummy === true ||
-        (target.health !== undefined && (
-          target.sprite?.enemy === target ||
-          target.sprite?.boss === target ||
-          target.isBoss === true
-        ))
-      )
-    );
+    return Boolean(target && (
+      target.isTrainingDummy === true ||
+      (target.health !== undefined && (
+        target.sprite?.enemy === target || target.sprite?.boss === target || target.isBoss === true
+      ))
+    ));
   }
 }

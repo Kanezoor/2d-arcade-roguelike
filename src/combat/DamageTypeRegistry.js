@@ -1,17 +1,20 @@
 const BUILT_IN_TYPES = [
-  { id: "physical", label: "Physical", family: "physical" },
-  { id: "kinetic", label: "Kinetic", family: "physical" },
-  { id: "energy", label: "Energy", family: "energy" },
-  { id: "laser", label: "Laser", family: "energy" },
-  { id: "thermal", label: "Thermal", family: "elemental" },
-  { id: "fire", label: "Fire", family: "elemental" },
-  { id: "ice", label: "Ice", family: "elemental" },
-  { id: "poison", label: "Poison", family: "elemental" },
-  { id: "corrosive", label: "Corrosive", family: "elemental" },
-  { id: "corrosion", label: "Corrosion", family: "elemental" },
-  { id: "electric", label: "Electric", family: "elemental" },
-  { id: "explosive", label: "Explosive", family: "physical" },
-  { id: "environmental", label: "Environmental", family: "environmental" },
+  // `family` remains the broad compatibility/reporting group used by existing
+  // resistance configurations. `defenseFamily` is deliberately more precise
+  // and selects the flat-armor channel for each damage type.
+  { id: "physical", label: "Physical", family: "physical", defenseFamily: "physical" },
+  { id: "kinetic", label: "Kinetic", family: "physical", defenseFamily: "physical" },
+  { id: "energy", label: "Energy", family: "energy", defenseFamily: "energy" },
+  { id: "laser", label: "Laser", family: "energy", defenseFamily: "energy" },
+  { id: "thermal", label: "Thermal", family: "elemental", defenseFamily: "thermal" },
+  { id: "fire", label: "Fire", family: "elemental", defenseFamily: "thermal" },
+  { id: "ice", label: "Ice", family: "elemental", defenseFamily: "cryogenic" },
+  { id: "poison", label: "Poison", family: "elemental", defenseFamily: "chemical" },
+  { id: "corrosive", label: "Corrosive", family: "elemental", defenseFamily: "chemical" },
+  { id: "corrosion", label: "Corrosion", family: "elemental", defenseFamily: "chemical" },
+  { id: "electric", label: "Electric", family: "elemental", defenseFamily: "electrical" },
+  { id: "explosive", label: "Explosive", family: "physical", defenseFamily: "explosive" },
+  { id: "environmental", label: "Environmental", family: "environmental", defenseFamily: "environmental" },
 ];
 
 function normalizeId(value) {
@@ -36,12 +39,13 @@ export default class DamageTypeRegistry {
     const label = typeof definition.label === "string" && definition.label.trim()
       ? definition.label.trim()
       : id.replace(/-/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
-    const normalized = {
-      ...definition,
-      id,
-      label,
-      family: typeof definition.family === "string" ? definition.family : "custom",
-    };
+    const family = typeof definition.family === "string" && definition.family.trim()
+      ? definition.family.trim().toLowerCase()
+      : "custom";
+    const defenseFamily = typeof definition.defenseFamily === "string" && definition.defenseFamily.trim()
+      ? definition.defenseFamily.trim().toLowerCase()
+      : family;
+    const normalized = { ...definition, id, label, family, defenseFamily };
     this.definitions.set(id, normalized);
     return { ...normalized };
   }
@@ -57,21 +61,14 @@ export default class DamageTypeRegistry {
       id: normalizedId,
       label: normalizedId.replace(/-/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()),
       family: "custom",
+      defenseFamily: "custom",
       custom: true,
     };
   }
 
-  normalize(id) {
-    return normalizeId(id);
-  }
-
-  list() {
-    return [...this.definitions.values()].map(definition => ({ ...definition }));
-  }
-
-  clone() {
-    return new DamageTypeRegistry(this.list());
-  }
+  normalize(id) { return normalizeId(id); }
+  list() { return [...this.definitions.values()].map(definition => ({ ...definition })); }
+  clone() { return new DamageTypeRegistry(this.list()); }
 }
 
 export const damageTypeRegistry = new DamageTypeRegistry();

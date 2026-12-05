@@ -34,6 +34,7 @@ function getWeaponSnapshot(weapon) {
     affix: weapon?.affix ? clone(weapon.affix) : null,
     moduleIds: (weapon?.modules ?? []).map(module => module?.id).filter(Boolean).sort(),
     activeSynergies: (weapon?.getActiveModuleSynergies?.() ?? []).map(item => item.id).sort(),
+    damageComponents: Array.isArray(weapon?.damageComponents) ? clone(weapon.damageComponents) : null,
     variantSnapshot: variant ? clone(variant) : null,
     effectiveStats: getEffectiveStats(weapon),
     displayedStats: (weapon?.getStatDisplayEntries?.() ?? []).map(entry => ({ label: entry.label, value: entry.value })),
@@ -94,6 +95,9 @@ export default class WeaponTestingLab {
       const session = this.state.activeSession;
       if (!Number.isFinite(session.startedAt) || session.startedAt > now) {
         session.startedAt = now - Math.max(0, finite(session.elapsedMs));
+        // The previous scene clock's event timestamps cannot be compared to
+        // this reconstructed scene clock, so start the live window afresh.
+        session.recentDamageEvents = [];
         session.restoredAfterClockReset = true;
       }
       this.persist();
@@ -118,6 +122,7 @@ export default class WeaponTestingLab {
       if (report?.metrics) migrateMetrics(report.metrics);
     });
     if (state.activeSession?.metrics) migrateMetrics(state.activeSession.metrics);
+    if (state.activeSession) state.activeSession.recentDamageEvents ??= [];
     return state;
   }
 
@@ -163,6 +168,7 @@ export default class WeaponTestingLab {
       startedAt,
       lastEventAt: startedAt,
       elapsedMs: 0,
+      recentDamageEvents: [],
       weapon: weaponSnapshot,
       metrics: {
         damageEvents: 0,
@@ -204,6 +210,14 @@ export default class WeaponTestingLab {
 
     const applied = Math.max(0, finite(appliedDamage));
     if (applied <= 0) return false;
+
+    // Keep a compact one-second rolling window for the live DPS readout.
+    // Historical totals and report calculations remain completely separate.
+    session.recentDamageEvents ??= [];
+    session.recentDamageEvents.push({ timestamp: finite(timestamp), damage: applied });
+    session.recentDamageEvents = session.recentDamageEvents
+      .filter(event => finite(event.timestamp) >= finite(timestamp) - 1000)
+      .slice(-200);
 
     const metrics = session.metrics;
     metrics.dummyDamage ??= 0;
@@ -256,9 +270,20 @@ export default class WeaponTestingLab {
       : Math.max(0, finite(target.health));
     if (phase) existing.phases[phase] = (existing.phases[phase] ?? 0) + applied;
     const resolvedDamageType = typeof damageType === "string" ? damageType : "unknown";
-    existing.damageByType[resolvedDamageType] = (existing.damageByType[resolvedDamageType] ?? 0) + applied;
+    const componentResults = Array.isArray(damageResolution?.components) ? damageResolution.components : null;
+    const componentTotal = componentResults?.reduce((sum, component) => sum + Math.max(0, finite(component.finalDamage)), 0) ?? 0;
+    if (componentTotal > 0 && componentResults.length > 0) {
+      for (const component of componentResults) {
+        const componentType = component.damageType ?? component.componentType ?? "unknown";
+        const componentApplied = applied * Math.max(0, finite(component.finalDamage)) / componentTotal;
+        existing.damageByType[componentType] = (existing.damageByType[componentType] ?? 0) + componentApplied;
+        metrics.damageByType[componentType] = (metrics.damageByType[componentType] ?? 0) + componentApplied;
+      }
+    } else {
+      existing.damageByType[resolvedDamageType] = (existing.damageByType[resolvedDamageType] ?? 0) + applied;
+      metrics.damageByType[resolvedDamageType] = (metrics.damageByType[resolvedDamageType] ?? 0) + applied;
+    }
     existing.lastBreakdown = damageResolution ? clone(damageResolution) : null;
-    metrics.damageByType[resolvedDamageType] = (metrics.damageByType[resolvedDamageType] ?? 0) + applied;
     if (damageResolution) {
       metrics.damageBreakdownEvents.push({
         targetId,
@@ -326,18 +351,26 @@ export default class WeaponTestingLab {
   getLiveSummary() {
     const session = this.state.activeSession;
     if (!session) return null;
-    const elapsedMs = Math.max(session.elapsedMs ?? 0, this.now() - session.startedAt);
+    const now = this.now();
+    const elapsedMs = Math.max(session.elapsedMs ?? 0, now - session.startedAt);
     const seconds = elapsedMs / 1000;
     const damage = session.metrics.totalDamage;
     const activeWindowMs = session.metrics.damageEvents > 1
       ? Math.max(1, session.lastEventAt - Math.min(...Object.values(session.metrics.targets).map(target => target.firstHitAt)))
       : elapsedMs;
+    const liveWindowDamage = (session.recentDamageEvents ?? []).reduce((sum, event) => {
+      const age = now - finite(event.timestamp, -Infinity);
+      return age >= 0 && age <= 1000 ? sum + Math.max(0, finite(event.damage)) : sum;
+    }, 0);
+    const liveDps = liveWindowDamage; // Damage in the trailing 1,000 ms, expressed as damage/second.
     return {
       id: session.id,
       weaponName: session.weapon.displayName,
       elapsedMs,
       totalDamage: damage,
-      dps: seconds > 0 ? damage / seconds : 0,
+      dps: liveDps, // Backward-compatible field now means live rolling DPS.
+      liveDps,
+      sustainedDps: seconds > 0 ? damage / seconds : 0,
       activeDps: activeWindowMs > 0 ? damage / (activeWindowMs / 1000) : 0,
       hits: session.metrics.damageEvents,
       kills: session.metrics.kills,

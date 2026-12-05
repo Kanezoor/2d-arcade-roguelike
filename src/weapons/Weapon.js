@@ -27,6 +27,7 @@ export default class Weapon {
     this.description = '';
     this.weaponFamily = "ballistic";
     this.supportsManualEnergyCell = false;
+    this.damageComponents = null;
 
     this.rarity = 'Common';
     this.stats = {};
@@ -49,6 +50,9 @@ export default class Weapon {
     this.rarity = definition.rarity;
     this.weaponFamily = definition.weaponFamily ?? "ballistic";
     this.supportsManualEnergyCell = Boolean(definition.supportsManualEnergyCell);
+    this.damageComponents = Array.isArray(definition.damageComponents)
+      ? structuredClone(definition.damageComponents)
+      : null;
     this.baseStats = structuredClone(definition.stats);
     this.variantBaseStats = structuredClone(definition.stats);
     this.stats = structuredClone(definition.stats);

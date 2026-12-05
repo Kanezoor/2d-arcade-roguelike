@@ -1,0 +1,13 @@
+{
+  "name": "roguelike-h14-project",
+  "version": "14.4.7.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/h14/run-tests.js",
+    "test:h14": "node tests/h14/run-tests.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

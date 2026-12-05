@@ -15,6 +15,7 @@ import WeaponTestingLab from "./weapons/testing/WeaponTestingLab.js";
 import WorldWeapon from "./items/WorldWeapon.js";
 import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 import TrainingDummyManager from "./testing/TrainingDummyManager.js";
+import { dispatchDeveloperHotkey } from "./input/DeveloperHotkeys.js";
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -150,11 +151,9 @@ export class GameScene extends Phaser.Scene {
     this.weaponTestingLab = new WeaponTestingLab(this, this.roomManager.runState);
     this.trainingDummyManager = new TrainingDummyManager(this);
     this.projectiles = this.add.group();
-    this.input.keyboard.on("keydown-F3", this.spawnTrainingDummyAtPointer, this);
-    this.input.keyboard.on("keydown-F4", this.clearTrainingDummies, this);
+    this.input.keyboard.on("keydown", this.handleDeveloperHotkeys, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.input.keyboard.off("keydown-F3", this.spawnTrainingDummyAtPointer, this);
-      this.input.keyboard.off("keydown-F4", this.clearTrainingDummies, this);
+      this.input.keyboard.off("keydown", this.handleDeveloperHotkeys, this);
       this.trainingDummyManager?.destroy?.();
     });
     this.particles = this.add.group();
@@ -235,6 +234,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   
+  handleDeveloperHotkeys(event) {
+    return dispatchDeveloperHotkey(event, {
+      toggleWeaponTestingLab: () => this.hudScene?.toggleWeaponTestingLab?.(),
+      spawnTrainingDummy: () => this.spawnTrainingDummyAtPointer(),
+      clearTrainingDummies: () => this.clearTrainingDummies(),
+    });
+  }
+
   spawnTrainingDummyAtPointer() {
     const result = this.trainingDummyManager?.spawnAtPointer?.();
     if (!result?.ok) console.warn(result?.reason ?? "Unable to spawn training dummy.");

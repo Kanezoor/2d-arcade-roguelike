@@ -47,7 +47,8 @@ export default class TrainingDummy {
     this.radius = radius;
     this.profileId = profileId;
     this.healthMode = ["infinite", "finite", "resetting"].includes(healthMode) ? healthMode : "infinite";
-    this.maxHealth = this.healthMode === "infinite" ? Infinity : Math.max(1, finite(maxHealth, 1000));
+    this.configuredMaxHealth = Math.max(1, finite(maxHealth, 1000));
+    this.maxHealth = this.healthMode === "infinite" ? Infinity : this.configuredMaxHealth;
     this.health = this.maxHealth;
     this.autoResetDelayMs = Math.max(0, finite(autoResetDelayMs, 1200));
     this.resetAt = null;
@@ -91,8 +92,8 @@ export default class TrainingDummy {
 
   getDisplayText() {
     const health = this.healthMode === "infinite"
-      ? "HP: ∞"
-      : `HP: ${Math.ceil(this.health)} / ${this.maxHealth}`;
+      ? "HP: ∞ (INFINITE)"
+      : `HP: ${Math.ceil(this.health)} / ${this.maxHealth} (${this.healthMode.toUpperCase()})`;
     return `${this.name}\n${health}\nΣ ${this.totalDamage.toFixed(1)}  |  Hits ${this.hitCount}`;
   }
 
@@ -116,16 +117,26 @@ export default class TrainingDummy {
       profileId: patch.profileId ?? "custom",
     });
     if (patch.statusEffects) this.statusEffectConfig = mergeConfig(this.statusEffectConfig, patch.statusEffects);
+
+    const hasMaxHealth = Number.isFinite(patch.maxHealth) && patch.maxHealth > 0;
+    if (hasMaxHealth) {
+      const previousRatio = this.healthMode === "infinite" || !Number.isFinite(this.maxHealth) || this.maxHealth <= 0
+        ? 1
+        : Math.max(0, Math.min(1, this.health / this.maxHealth));
+      this.configuredMaxHealth = Math.max(1, patch.maxHealth);
+      if (this.healthMode !== "infinite") {
+        this.maxHealth = this.configuredMaxHealth;
+        this.health = Math.max(0, Math.min(this.maxHealth, this.maxHealth * previousRatio));
+        this.isDepleted = this.health <= 0;
+      }
+    }
+
     if (patch.healthMode && ["infinite", "finite", "resetting"].includes(patch.healthMode)) {
       this.healthMode = patch.healthMode;
-      this.maxHealth = this.healthMode === "infinite" ? Infinity : Math.max(1, finite(patch.maxHealth, this.maxHealth === Infinity ? 1000 : this.maxHealth));
+      this.maxHealth = this.healthMode === "infinite" ? Infinity : this.configuredMaxHealth;
       this.health = this.healthMode === "infinite" ? Infinity : this.maxHealth;
       this.isDepleted = false;
       this.resetAt = null;
-    }
-    if (Number.isFinite(patch.maxHealth) && patch.maxHealth > 0 && this.healthMode !== "infinite") {
-      this.maxHealth = patch.maxHealth;
-      this.health = Math.min(this.health, this.maxHealth);
     }
     if (Number.isFinite(patch.autoResetDelayMs) && patch.autoResetDelayMs >= 0) {
       this.autoResetDelayMs = patch.autoResetDelayMs;
@@ -140,7 +151,7 @@ export default class TrainingDummy {
       name: this.name,
       profileId: this.profileId,
       healthMode: this.healthMode,
-      maxHealth: this.healthMode === "infinite" ? null : this.maxHealth,
+      maxHealth: this.configuredMaxHealth,
       autoResetDelayMs: this.autoResetDelayMs,
       defense: clone(this.damageDefense),
       statusEffects: clone(this.statusEffectConfig),
@@ -174,8 +185,20 @@ export default class TrainingDummy {
     this.hitCount += 1;
     this.lastHitDamage = appliedDamage;
     this.lastDamageAt = finite(this.scene?.time?.now);
-    this.damageByType[context?.damageResolution?.damageType ?? context?.type ?? "unknown"] =
-      (this.damageByType[context?.damageResolution?.damageType ?? context?.type ?? "unknown"] ?? 0) + appliedDamage;
+    const componentResults = context?.damageResolution?.components;
+    const componentTotal = Array.isArray(componentResults)
+      ? componentResults.reduce((sum, component) => sum + Math.max(0, finite(component.finalDamage)), 0)
+      : 0;
+    if (componentTotal > 0 && componentResults.length > 0) {
+      for (const component of componentResults) {
+        const type = component.damageType ?? component.componentType ?? "unknown";
+        const componentApplied = appliedDamage * Math.max(0, finite(component.finalDamage)) / componentTotal;
+        this.damageByType[type] = (this.damageByType[type] ?? 0) + componentApplied;
+      }
+    } else {
+      const type = context?.damageResolution?.damageType ?? context?.type ?? "unknown";
+      this.damageByType[type] = (this.damageByType[type] ?? 0) + appliedDamage;
+    }
     this.lastDamageResolution = context?.damageResolution ? clone(context.damageResolution) : null;
     this.damageBreakdownHistory.push(this.lastDamageResolution);
     if (this.damageBreakdownHistory.length > 100) this.damageBreakdownHistory.shift();

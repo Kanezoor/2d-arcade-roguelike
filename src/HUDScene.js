@@ -35,14 +35,12 @@ export default class HUDScene extends Phaser.Scene {
     world.inventoryUI = this.inventoryUI;
     world.hudScene = this;
     this.weaponTestingLabPanel = new WeaponTestingLabPanel(this, world.weaponTestingLab);
-    this.input.keyboard.on("keydown-F2", this.toggleWeaponTestingLab, this);
 
     createUI(this);
     this.scale.off("resize", this.handleResize, this);
     this.scale.on("resize", this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.handleResize, this);
-      this.input.keyboard.off("keydown-F2", this.toggleWeaponTestingLab, this);
       this.weaponTestingLabPanel?.destroy?.();
     });
   }

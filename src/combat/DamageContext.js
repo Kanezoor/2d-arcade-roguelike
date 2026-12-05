@@ -1,12 +1,58 @@
 import DamageType from "./DamageType.js";
 
-/** Immutable-in-intent description of one damage event; resolution is attached by DamageSystem. */
+function resolveWeapon(source, explicitWeapon) {
+  return explicitWeapon ?? source?.weapon ?? source?.projectile?.weapon ??
+    source?.projectile?.owner?.activeWeapon ?? source?.owner?.activeWeapon ?? null;
+}
+
+function normalizeComponents(definitions, totalDamage, fallbackType) {
+  if (!Array.isArray(definitions) || definitions.length === 0) return null;
+  const entries = definitions.filter(item => item && typeof item === "object" && typeof item.type === "string");
+  if (!entries.length) return null;
+
+  const explicit = entries.map(item => {
+    const value = Number.isFinite(item.baseDamage) ? item.baseDamage
+      : Number.isFinite(item.amount) ? item.amount
+        : Number.isFinite(item.damage) ? item.damage
+          : null;
+    return value === null ? null : Math.max(0, value);
+  });
+  const fixedTotal = explicit.reduce((sum, value) => sum + (value ?? 0), 0);
+  const remaining = Math.max(0, totalDamage - fixedTotal);
+  const weights = entries.map((item, index) => explicit[index] === null
+    ? Math.max(0, Number.isFinite(item.ratio) ? item.ratio
+      : Number.isFinite(item.weight) ? item.weight
+        : Number.isFinite(item.fraction) ? item.fraction : 1)
+    : 0);
+  const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+
+  return entries.map((item, index) => {
+    let baseDamage = explicit[index];
+    if (baseDamage === null) {
+      if (totalWeight > 0) baseDamage = remaining * weights[index] / totalWeight;
+      else baseDamage = 0;
+    }
+    const normalized = {
+      type: item.type.trim().toLowerCase(),
+      baseDamage: Math.max(0, baseDamage),
+    };
+    for (const key of ["damageMultiplier", "criticalMultiplier", "armorPenetration", "armorPenetrationPercent"]) {
+      if (Number.isFinite(item[key])) normalized[key] = item[key];
+    }
+    if (typeof item.critical === "boolean") normalized.critical = item.critical;
+    if (Array.isArray(item.tags)) normalized.tags = [...item.tags];
+    return normalized;
+  });
+}
+
+/** One hit description. A weapon can supply a damageComponents ratio profile. */
 export default class DamageContext {
   constructor({
     source,
     target,
     baseDamage,
     type = DamageType.PHYSICAL,
+    damageComponents = null,
     critical = false,
     criticalMultiplier = 1.5,
     damageMultiplier = 1,
@@ -34,6 +80,11 @@ export default class DamageContext {
     this.target = target ?? null;
     this.baseDamage = Number.isFinite(baseDamage) ? Math.max(0, baseDamage) : 0;
     this.type = typeof type === "string" && type.trim() ? type.trim().toLowerCase() : DamageType.PHYSICAL;
+    this.weapon = resolveWeapon(this.source, weapon);
+    const weaponComponents = typeof this.weapon?.getDamageComponentsForHit === "function"
+      ? this.weapon.getDamageComponentsForHit(this.baseDamage)
+      : this.weapon?.damageComponents;
+    this.damageComponents = normalizeComponents(damageComponents ?? weaponComponents, this.baseDamage, this.type);
     this.critical = Boolean(critical);
     this.criticalMultiplier = Number.isFinite(criticalMultiplier) ? Math.max(0, criticalMultiplier) : 1.5;
     this.damageMultiplier = Number.isFinite(damageMultiplier) ? Math.max(0, damageMultiplier) : 1;
@@ -47,7 +98,6 @@ export default class DamageContext {
     this.hitReactionDistance = Number.isFinite(hitReactionDistance) ? Math.max(0, hitReactionDistance) : 0;
     this.hitStunDuration = Number.isFinite(hitStunDuration) ? Math.max(0, hitStunDuration) : 0;
     this.hitPushDuration = Number.isFinite(hitPushDuration) ? Math.max(0, hitPushDuration) : 0;
-    this.weapon = weapon ?? null;
     this.weaponPhase = weaponPhase ?? null;
     this.bypassDamageCooldown = Boolean(bypassDamageCooldown);
     this.bypassDefense = Boolean(bypassDefense);
