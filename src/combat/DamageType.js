@@ -11,6 +11,7 @@ const DamageType = Object.freeze({
   CORROSIVE: 'corrosive',
   CORROSION: 'corrosion',
   ELECTRIC: 'electric',
+  RADIATION: 'radiation',
   EXPLOSIVE: 'explosive',
   ENVIRONMENTAL: 'environmental',
 });

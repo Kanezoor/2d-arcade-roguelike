@@ -4,6 +4,7 @@
 import "./convergent-laser-damage.test.js";
 import "./damage-system.test.js";
 import "./hybrid-damage.test.js";
+import "./status-effects.test.js";
 import "./developer-hotkeys.test.js";
 import "./laser-module-synergies.test.js";
 import "./training-dummy.test.js";
@@ -13,4 +14,4 @@ import "./weapon-forging.test.js";
 import "./weapon-testing-lab.test.js";
 import "./weapon-traders.test.js";
 
-console.log("H.14.4.7.1 damage-matrix, hybrid-damage, dummy, live-DPS, hotkey and compatible weapon regression suite passed.");
+console.log("H.14.4.8 status-effects, damage-matrix, hybrid-damage, dummy, live-DPS, hotkey and compatible weapon regression suite passed.");

@@ -28,7 +28,7 @@ export default class WeaponTestingLabPanel {
     this.isOpen = false;
     this.lastRenderedText = "";
     this.panelWidth = 470;
-    this.panelHeight = 590;
+    this.panelHeight = 630;
 
     this.container = hudScene.add.container(0, 0).setScrollFactor(0).setDepth(6000);
     this.background = hudScene.add.rectangle(0, 0, this.panelWidth, this.panelHeight, 0x111827, 0.96)
@@ -84,30 +84,35 @@ export default class WeaponTestingLabPanel {
       this.refresh(true);
     }, 0x166534, 9);
 
-    this.startButton = this.createButton(16, 294, 210, 28, "START ACTIVE WEAPON", () => {
+    this.burnTestButton = this.createButton(16, 294, 104, 24, "TEST BURN", () => this.testStatusEffect("burn"), 0x9a3412, 9);
+    this.radiationTestButton = this.createButton(126, 294, 104, 24, "TEST RAD", () => this.testStatusEffect("radiation"), 0x4d7c0f, 9);
+    this.corrosionTestButton = this.createButton(236, 294, 104, 24, "TEST CORROSION", () => this.testStatusEffect("corrosion"), 0x0f766e, 8);
+    this.shockTestButton = this.createButton(346, 294, 108, 24, "TEST SHOCK", () => this.testStatusEffect("shock"), 0x1d4ed8, 9);
+
+    this.startButton = this.createButton(16, 326, 210, 28, "START ACTIVE WEAPON", () => {
       const weapon = this.gameScene?.player?.activeWeapon;
       const result = this.lab?.startRecording(weapon);
       if (!result?.ok) this.notice = result?.reason ?? "No active weapon.";
       else this.notice = `Recording ${weapon.displayName ?? weapon.name}.`;
       this.refresh(true);
     }, 0x155e75);
-    this.stopButton = this.createButton(230, 294, 224, 28, "STOP & SAVE REPORT", () => {
+    this.stopButton = this.createButton(230, 326, 224, 28, "STOP & SAVE REPORT", () => {
       const result = this.lab?.stopRecording();
       this.notice = result?.ok ? `Saved report ${result.report.id}.` : (result?.reason ?? "No active test.");
       this.refresh(true);
     }, 0x166534);
 
-    this.reportsText = hudScene.add.text(16, 334, "", {
+    this.reportsText = hudScene.add.text(16, 366, "", {
       fontFamily: "monospace", fontSize: "10px", color: "#cbd5e1", lineSpacing: 4,
       wordWrap: { width: this.panelWidth - 32 },
     });
 
-    this.clearButton = this.createButton(16, 558, 210, 22, "CLEAR HISTORY", () => {
+    this.clearButton = this.createButton(16, 598, 210, 22, "CLEAR HISTORY", () => {
       const cleared = this.lab?.clearReports();
       this.notice = cleared ? "Saved report history cleared." : "Stop the active test before clearing history.";
       this.refresh(true);
     }, 0x7f1d1d, 10);
-    this.closeButton = this.createButton(230, 558, 224, 22, "CLOSE  [SHIFT+L]", () => this.close(), 0x334155, 10);
+    this.closeButton = this.createButton(230, 598, 224, 22, "CLOSE  [SHIFT+L]", () => this.close(), 0x334155, 10);
 
     this.container.add([
       this.background,
@@ -121,6 +126,10 @@ export default class WeaponTestingLabPanel {
       this.lowerHpButton,
       this.raiseHpButton,
       this.resetHpButton,
+      this.burnTestButton,
+      this.radiationTestButton,
+      this.corrosionTestButton,
+      this.shockTestButton,
       this.startButton,
       this.stopButton,
       this.reportsText,
@@ -129,6 +138,61 @@ export default class WeaponTestingLabPanel {
     ]);
     this.container.setVisible(false);
     this.layout();
+  }
+
+  testStatusEffect(effectId) {
+    const manager = this.gameScene?.trainingDummyManager;
+    const dummies = manager?.getDummies?.() ?? [];
+    const system = this.gameScene?.statusEffectSystem;
+    if (!system) {
+      this.notice = "Status-effect runtime is unavailable in this scene.";
+      this.refresh(true);
+      return;
+    }
+
+    let targets = dummies;
+    let targetDescription = "dummy target(s)";
+    if (effectId === "shock") {
+      const playerSprite = this.gameScene?.player?.sprite;
+      const playerPosition = playerSprite ?? this.gameScene?.player;
+      const hostileTargets = system.getAllTargets()
+        .filter(target => !target?.isTrainingDummy && !target?.isDead && !target?.isDepleted && target?.active !== false)
+        .filter(target => !Number.isFinite(target?.health) || target.health > 0)
+        .filter(target => !target?.sprite || target.sprite.active !== false);
+      hostileTargets.sort((a, b) => {
+        const distance = target => Math.hypot(
+          (target.sprite?.x ?? target.x ?? 0) - (playerPosition?.x ?? 0),
+          (target.sprite?.y ?? target.y ?? 0) - (playerPosition?.y ?? 0),
+        );
+        return distance(a) - distance(b);
+      });
+      if (hostileTargets.length) {
+        targets = [hostileTargets[0]];
+        targetDescription = "nearest enemy/boss";
+      } else {
+        targets = dummies.slice(0, 1);
+        targetDescription = "dummy fallback (no nearby enemy/boss)";
+      }
+    }
+
+    if (!targets.length) {
+      this.notice = effectId === "shock"
+        ? "No live enemy, boss or Training Dummy is available for the Shock test."
+        : "Spawn at least one Training Dummy before running this status-effect test.";
+      this.refresh(true);
+      return;
+    }
+
+    const results = targets.map(target => system.apply(target, effectId, {
+      source: this.gameScene?.player ?? null,
+      appliedDamage: 10,
+      baseDamage: 10,
+      allowChain: true,
+    }));
+    const applied = results.filter(result => result.applied).length;
+    const chained = results.reduce((sum, result) => sum + (result.chainedTargets?.length ?? 0), 0);
+    this.notice = `${effectId.toUpperCase()} applied to ${applied}/${targets.length} ${targetDescription}${chained ? `; shock chained to ${chained} nearby target(s)` : ""}.`;
+    this.refresh(true);
   }
 
   createButton(x, y, width, height, label, callback, color = 0x334155, fontSize = 11) {
@@ -175,6 +239,9 @@ export default class WeaponTestingLabPanel {
   refresh(force = false) {
     if (!this.isOpen || !this.lab) return;
     const active = this.lab.getLiveSummary();
+    const passiveLive = this.lab.getAlwaysOnLiveSummary?.() ?? {
+      liveDps: 0, hitsLastSecond: 0, weaponNames: [], lastWeaponName: null,
+    };
     const weapon = this.gameScene?.player?.activeWeapon;
     const reports = this.lab.getReports(5);
     const dummyManager = this.gameScene?.trainingDummyManager;
@@ -188,11 +255,13 @@ export default class WeaponTestingLabPanel {
     this.setButtonLabel(this.raiseHpButton, `MAX HP × 2  (${format((dummyManager?.defaultMaxHealth ?? 1000) * 2, 0)})`);
 
     const lines = [
+      `LIVE DPS (ALL PLAYER WEAPONS): ${format(passiveLive.liveDps, 2)} | ${passiveLive.hitsLastSecond} hit(s) in last second`,
       `ACTIVE WEAPON: ${weapon?.displayName ?? weapon?.name ?? "None"}`,
       `DUMMIES: ${dummies.length} | PROFILE: ${profile?.label ?? "Unarmored"} | MODE: ${dummyManager?.defaultHealthMode ?? "infinite"} | MAX HP: ${format(dummyManager?.defaultMaxHealth ?? 1000, 0)}`,
+      `ACTIVE EFFECTS: ${dummies.map(dummy => `${dummy.id}: ${(this.gameScene?.statusEffectSystem?.getActiveEffects?.(dummy) ?? []).map(effect => `${effect.label}${effect.stacks > 1 ? ` x${effect.stacks}` : ""}`).join(", ") || "none"}`).join(" | ") || "none"}`,
       active
-        ? `TEST: ${active.weaponName} | ${format(active.elapsedMs / 1000, 1)}s | ${format(active.totalDamage, 2)} total\nLIVE DPS ${format(active.liveDps, 2)} | AVG DPS ${format(active.sustainedDps, 2)} | Hits ${active.hits}\nDummy ${format(active.dummyDamage, 1)} | Types: ${Object.entries(active.damageByType ?? {}).map(([type, value]) => `${type} ${format(value, 1)}`).join(" · ") || "none"}`
-        : "TEST: Not recording. Start with the active weapon.",
+        ? `RECORDING: ${active.weaponName} | ${format(active.elapsedMs / 1000, 1)}s | ${format(active.totalDamage, 2)} total\nTEST LIVE DPS ${format(active.liveDps, 2)} | AVG DPS ${format(active.sustainedDps, 2)} | Hits ${active.hits}\nDummy ${format(active.dummyDamage, 1)} | Types: ${Object.entries(active.damageByType ?? {}).map(([type, value]) => `${type} ${format(value, 1)}`).join(" · ") || "none"}`
+        : "RECORDING: Off (passive LIVE DPS remains active; start recording to save a report).",
       latestBreakdown,
       this.notice ? `\n${this.notice}` : "",
     ];

@@ -58,8 +58,12 @@ const lab = new WeaponTestingLab(scene, runState);
 scene.weaponTestingLab = lab;
 const weapon = makeWeapon();
 weapon.scene = scene;
+weapon.statusEffects = [{ id: "burn", chance: 0.25, stacks: 1 }];
 
 assert.equal(lab.startRecording(weapon).ok, true);
+assert.equal(lab.activeSession.weapon.statusEffects[0].id, "burn",
+  "saved weapon snapshots should retain configured on-hit status effects");
+assert.equal(lab.activeSession.weapon.statusEffects[0].chance, 0.25);
 assert.equal(lab.startRecording(weapon).ok, false, "only one test can record at a time");
 
 const enemy = makeEnemy(scene);
@@ -103,6 +107,8 @@ assert.equal(result.report.metrics.averageHitDamage, 9.5);
 assert.equal(result.report.metrics.sustainedDps, 19 / 3);
 assert.equal(result.report.weapon.moduleIds[0], "laserDamageAmplifier");
 assert.equal(result.report.weapon.variantSnapshot.instanceId, "laser-test-1");
+assert.equal(result.report.weapon.statusEffects[0].id, "burn",
+  "saved reports should retain the on-hit effect profile used during testing");
 
 // Reports survive reconstruction from the RunState global flag.
 const restoredLab = new WeaponTestingLab(scene, runState);
@@ -140,4 +146,47 @@ assert.equal(secondResult.report.metrics.totalDamage, 12);
 
 assert.equal(restoredLab.clearReports(), true);
 assert.equal(restoredLab.getReports().length, 0);
-console.log("weapon-testing-lab.test.js: actual damage, DPS, resource telemetry, weapon isolation and RunState persistence passed");
+
+// Passive live DPS must work continuously without starting a saved recording.
+const passivePlayer = {};
+const passiveScene = { player: passivePlayer, time: { now: 100 } };
+const passiveLab = new WeaponTestingLab(passiveScene, makeRunState());
+passiveScene.weaponTestingLab = passiveLab;
+const passiveWeaponA = makeWeapon("basic_gun", "passive-a");
+passiveWeaponA.owner = passivePlayer;
+passiveWeaponA.scene = passiveScene;
+const passiveWeaponB = makeWeapon("shotgun", "passive-b");
+passiveWeaponB.owner = passivePlayer;
+passiveWeaponB.scene = passiveScene;
+
+assert.equal(passiveLab.getLiveSummary(), null, "saved-test summary remains absent when recording is off");
+DamageSystem.apply(new DamageContext({
+  source: { weapon: passiveWeaponA },
+  target: makeEnemy(passiveScene, "passive-target-a", 100, 1),
+  baseDamage: 15,
+  type: "physical",
+}));
+assert.equal(passiveLab.getAlwaysOnLiveSummary().liveDps, 15,
+  "passive LIVE DPS should measure player damage even without recording");
+
+passiveScene.time.now = 600;
+DamageSystem.apply(new DamageContext({
+  source: { weapon: passiveWeaponB },
+  target: makeEnemy(passiveScene, "passive-target-b", 100, 1),
+  baseDamage: 7,
+  type: "physical",
+}));
+assert.equal(passiveLab.getAlwaysOnLiveSummary().liveDps, 22,
+  "passive LIVE DPS aggregates damage from all player weapons in the one-second window");
+assert.equal(passiveLab.getAlwaysOnLiveSummary().hitsLastSecond, 2);
+
+passiveScene.time.now = 1101;
+assert.equal(passiveLab.getAlwaysOnLiveSummary().liveDps, 7,
+  "the first weapon hit leaves the passive window after one second");
+passiveScene.time.now = 1601;
+assert.equal(passiveLab.getAlwaysOnLiveSummary().liveDps, 0,
+  "passive LIVE DPS returns to zero after one second without damage");
+assert.equal(passiveLab.isRecording, false,
+  "passive damage measurement must not implicitly start a saved recording");
+
+console.log("weapon-testing-lab.test.js: saved reports, passive all-weapon live DPS, actual damage, resources and persistence passed");

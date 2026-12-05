@@ -16,6 +16,7 @@ import WorldWeapon from "./items/WorldWeapon.js";
 import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 import TrainingDummyManager from "./testing/TrainingDummyManager.js";
 import { dispatchDeveloperHotkey } from "./input/DeveloperHotkeys.js";
+import StatusEffectSystem from "./combat/statusEffects/StatusEffectSystem.js";
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -56,6 +57,7 @@ export class GameScene extends Phaser.Scene {
     this.enemyHpGraphics = this.add.graphics().setDepth(900);
 
     createEnemies(this);
+    this.statusEffectSystem = new StatusEffectSystem(this);
 
     this.player.inventory.addItem(
       new InventoryItem(ITEM_DEFINITIONS.precision),
@@ -155,6 +157,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard.off("keydown", this.handleDeveloperHotkeys, this);
       this.trainingDummyManager?.destroy?.();
+      this.statusEffectSystem?.destroy?.();
     });
     this.particles = this.add.group();
     this.rewards = this.add.group();
@@ -824,7 +827,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   update() {
-    this.trainingDummyManager?.update?.(this.game?.loop?.delta ?? 0, this.time?.now ?? 0);
+    const frameDelta = this.game?.loop?.delta ?? 0;
+    this.trainingDummyManager?.update?.(frameDelta, this.time?.now ?? 0);
     if (this.isRoomTransitioning) {
       return;
     }
@@ -835,6 +839,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    this.statusEffectSystem?.update?.(frameDelta);
     this.player.update();
     updateEnemies(this);
 

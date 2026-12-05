@@ -13,6 +13,7 @@ const BUILT_IN_TYPES = [
   { id: "corrosive", label: "Corrosive", family: "elemental", defenseFamily: "chemical" },
   { id: "corrosion", label: "Corrosion", family: "elemental", defenseFamily: "chemical" },
   { id: "electric", label: "Electric", family: "elemental", defenseFamily: "electrical" },
+  { id: "radiation", label: "Radiation", family: "elemental", defenseFamily: "radiation" },
   { id: "explosive", label: "Explosive", family: "physical", defenseFamily: "explosive" },
   { id: "environmental", label: "Environmental", family: "environmental", defenseFamily: "environmental" },
 ];

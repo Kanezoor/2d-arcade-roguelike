@@ -134,6 +134,7 @@ export default class RoomManager {
   }
 
   startNextRoom() {
+    this.scene.statusEffectSystem?.clearAll?.();
 
     this.isRoomCleared = false;
     this.isDoorOpen = false;
@@ -183,6 +184,7 @@ export default class RoomManager {
   loadRoom(roomId, entryDirection = null) {
     // Developer-only training dummies are room-local test targets, not run content.
     this.scene.trainingDummyManager?.clearAll?.();
+    this.scene.statusEffectSystem?.clearAll?.();
     const room = this.floor.getRoomDefinition(roomId);
 
     if (!room) {

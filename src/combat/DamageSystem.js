@@ -104,7 +104,9 @@ export default class DamageSystem {
         universal: sum("flatArmorBreakdown.universal"),
         family: sum("flatArmorBreakdown.family"),
         type: sum("flatArmorBreakdown.type"),
+        statusReduction: sum("flatArmorBreakdown.statusReduction"),
       },
+      statusArmorReduction: sum("statusArmorReduction"),
       armorPenetration: sum("armorPenetration"),
       effectiveFlatArmor: sum("effectiveFlatArmor"),
       damageAfterArmor: sum("damageAfterArmor"),
@@ -155,8 +157,18 @@ export default class DamageSystem {
     const typeFlatArmor = canApplyArmor
       ? Math.max(0, finite(profile.flatArmorByType?.[damageType]))
       : 0;
-    const rawFlatArmor = universalFlatArmor + familyFlatArmor + typeFlatArmor;
-    const armorAfterPercentPenetration = rawFlatArmor * (1 - clamp(finite(context?.armorPenetrationPercent), 0, 1));
+    const profileFlatArmor = universalFlatArmor + familyFlatArmor + typeFlatArmor;
+    const statusDefenseModifiers = target?.scene?.statusEffectSystem?.getDefenseModifiers?.(target) ?? {};
+    const familyReductionMap = statusDefenseModifiers.flatArmorReductionByFamily ?? {};
+    const requestedFamilyReduction = canApplyArmor
+      ? Math.max(0, finite(familyReductionMap[defenseFamily], finite(familyReductionMap[damageFamily])))
+      : 0;
+    // Corrosion shreds only the matching family layer. It does not silently
+    // eat universal armor or exact-type armor from unrelated defense layers.
+    const statusFlatArmorReduction = Math.min(familyFlatArmor, requestedFamilyReduction);
+    const familyArmorAfterStatus = Math.max(0, familyFlatArmor - statusFlatArmorReduction);
+    const armorAfterStatusReduction = universalFlatArmor + familyArmorAfterStatus + typeFlatArmor;
+    const armorAfterPercentPenetration = armorAfterStatusReduction * (1 - clamp(finite(context?.armorPenetrationPercent), 0, 1));
     const effectiveFlatArmor = Math.max(0, armorAfterPercentPenetration - Math.max(0, finite(context?.armorPenetration)));
     const damageAfterArmor = Math.max(0, preDefenseDamage - effectiveFlatArmor);
 
@@ -191,13 +203,15 @@ export default class DamageSystem {
       offensiveMultiplier,
       criticalMultiplier,
       preDefenseDamage,
-      flatArmor: rawFlatArmor,
+      flatArmor: profileFlatArmor,
       flatArmorBreakdown: {
         universal: universalFlatArmor,
-        family: familyFlatArmor,
+        family: familyArmorAfterStatus,
         type: typeFlatArmor,
+        statusReduction: statusFlatArmorReduction,
       },
-      armorPenetration: Math.max(0, rawFlatArmor - effectiveFlatArmor),
+      statusArmorReduction: statusFlatArmorReduction,
+      armorPenetration: Math.max(0, armorAfterStatusReduction - effectiveFlatArmor),
       effectiveFlatArmor,
       damageAfterArmor,
       resistance,
@@ -244,8 +258,8 @@ export default class DamageSystem {
     context.appliedDamage = appliedDamage;
     target.lastDamageResolution = { ...resolution, appliedDamage };
 
+    const scene = weapon?.scene ?? target.scene ?? context.source?.scene ?? null;
     if (weapon && appliedDamage > 0 && this.isWeaponDamageTarget(target)) {
-      const scene = weapon.scene ?? target.scene ?? context.source?.scene ?? null;
       scene?.weaponTestingLab?.recordDamage?.(weapon, target, {
         requestedDamage: context.baseDamage,
         appliedDamage,
@@ -253,6 +267,18 @@ export default class DamageSystem {
         phase: context.weaponPhase,
         damageType: resolution.damageType,
         damageResolution: resolution,
+      });
+    }
+
+    // Status effects are attached only after a successful direct hit. DoT ticks
+    // cannot recursively re-apply the same weapon's on-hit effects.
+    if (appliedDamage > 0 && !context.isDamageOverTime && context.statusEffects?.length) {
+      scene?.statusEffectSystem?.applyFromHit?.(target, context.statusEffects, {
+        source: context.source,
+        weapon,
+        appliedDamage,
+        baseDamage: context.baseDamage,
+        metadata: context.metadata,
       });
     }
 

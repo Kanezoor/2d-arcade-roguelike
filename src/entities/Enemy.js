@@ -22,6 +22,17 @@ export default class Enemy {
     this.xp = config.xp ?? 0;
     this.color = config.color;
     this.knockbackResistance = config.knockbackResistance;
+    const statusConfig = config.statusEffects && typeof config.statusEffects === "object" ? config.statusEffects : {};
+    this.statusEffectConfig = {
+      enabled: statusConfig.enabled !== false,
+      acceptedIds: statusConfig.acceptedIds ?? null,
+      immunities: Array.isArray(statusConfig.immunities) ? [...statusConfig.immunities] : [],
+      resistances: { ...(statusConfig.resistances ?? {}) },
+    };
+    this.statusEffectImmunities = [...this.statusEffectConfig.immunities];
+    this.statusEffectResistances = { ...this.statusEffectConfig.resistances };
+    this.activeStatusEffects = new Map();
+    this.statusStunnedUntil = 0;
     this.hitReactionDistance = config.hitReactionDistance ?? 0;
     this.chargeHitPushDuration = config.chargeHitPushDuration ?? 0;
     this.chargeHitReactionDistance = config.chargeHitReactionDistance ?? 0;
@@ -354,6 +365,12 @@ export default class Enemy {
 
   }
 
+  canReceiveStatusEffect(statusEffectId) {
+    if (this.isDead || this.statusEffectConfig?.enabled === false) return false;
+    const accepted = this.statusEffectConfig?.acceptedIds;
+    return accepted == null || (Array.isArray(accepted) && accepted.includes(statusEffectId));
+  }
+
   takeDamage(context) {
     // A destroyed enemy can still be present in a collision iteration for the
     // current frame. Ignore further hits so XP and score are awarded once.
@@ -405,6 +422,7 @@ export default class Enemy {
     if (this.health <= 0) {
       this.health = 0;
       this.isDead = true;
+      this.scene?.statusEffectSystem?.clearTarget?.(this);
 
       createParticles(
         this.scene,

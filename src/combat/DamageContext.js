@@ -71,6 +71,7 @@ export default class DamageContext {
     isDamageOverTime = false,
     statusEffectId = null,
     statusEffectPayload = null,
+    statusEffects = null,
     tags = [],
     weapon = null,
     weaponPhase = null,
@@ -108,6 +109,16 @@ export default class DamageContext {
     this.statusEffectPayload = statusEffectPayload && typeof statusEffectPayload === "object"
       ? structuredClone(statusEffectPayload)
       : null;
+    const inheritedStatusEffects = statusEffects ?? this.weapon?.statusEffects ??
+      this.source?.projectile?.statusEffects ?? this.source?.statusEffects ?? [];
+    this.statusEffects = Array.isArray(inheritedStatusEffects)
+      ? structuredClone(inheritedStatusEffects)
+      : inheritedStatusEffects ? [structuredClone(inheritedStatusEffects)] : [];
+    if (this.statusEffectId && !this.statusEffects.some(effect =>
+      (typeof effect === "string" ? effect : effect?.id) === this.statusEffectId
+    )) {
+      this.statusEffects.push({ ...(this.statusEffectPayload ?? {}), id: this.statusEffectId });
+    }
     this.tags = Array.isArray(tags) ? [...tags] : [];
     this.metadata = metadata && typeof metadata === "object" ? structuredClone(metadata) : null;
     this.finalDamage = null;

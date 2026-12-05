@@ -59,6 +59,7 @@ export default class Projectile {
 
     this.team = team;
     this.damageType = damageType;
+    this.statusEffects = [];
     this.hitReactionDistance = hitReactionDistance;
     this.hitPushDuration = hitPushDuration;
     this.hitStunDuration = hitStunDuration;
@@ -75,6 +76,7 @@ export default class Projectile {
     this.sprite.owner = owner;
     this.sprite.team = team;
     this.sprite.damageType = damageType;
+    this.sprite.statusEffects = this.statusEffects;
     this.sprite.hitReactionDistance = this.hitReactionDistance;
     this.sprite.hitPushDuration = this.hitPushDuration;
     this.sprite.hitStunDuration = this.hitStunDuration;

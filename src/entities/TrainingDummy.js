@@ -94,7 +94,10 @@ export default class TrainingDummy {
     const health = this.healthMode === "infinite"
       ? "HP: ∞ (INFINITE)"
       : `HP: ${Math.ceil(this.health)} / ${this.maxHealth} (${this.healthMode.toUpperCase()})`;
-    return `${this.name}\n${health}\nΣ ${this.totalDamage.toFixed(1)}  |  Hits ${this.hitCount}`;
+    const statusLine = this.activeStatusEffects?.size
+      ? [...this.activeStatusEffects.values()].map(effect => `${effect.label ?? effect.id}${effect.stacks > 1 ? ` x${effect.stacks}` : ""}`).join(", ")
+      : "No active effects";
+    return `${this.name}\n${health}\nΣ ${this.totalDamage.toFixed(1)}  |  Hits ${this.hitCount}\n${statusLine}`;
   }
 
   refreshDisplay() {
@@ -220,6 +223,7 @@ export default class TrainingDummy {
   }
 
   reset({ clearDamageHistory = true } = {}) {
+    this.scene?.statusEffectSystem?.clearTarget?.(this);
     if (this.healthMode !== "infinite") this.health = this.maxHealth;
     this.isDepleted = false;
     this.resetAt = null;
@@ -237,6 +241,7 @@ export default class TrainingDummy {
 
   destroy() {
     if (!this.active) return;
+    this.scene?.statusEffectSystem?.clearTarget?.(this);
     this.active = false;
     this.sprite.trainingDummy = null;
     this.sprite.destroy?.();

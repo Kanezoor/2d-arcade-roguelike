@@ -368,6 +368,12 @@ export function updateEnemies(scene) {
 
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;
+    if (scene.statusEffectSystem?.isStunned?.(enemy)) {
+      sprite.setVelocity(0, 0);
+      enemy.kbX = 0;
+      enemy.kbY = 0;
+      return;
+    }
 
     if (enemy.behavior === "guardian" && updateGuardianAI(enemy, scene)) {
       return;

@@ -28,6 +28,7 @@ export default class Weapon {
     this.weaponFamily = "ballistic";
     this.supportsManualEnergyCell = false;
     this.damageComponents = null;
+    this.statusEffects = [];
 
     this.rarity = 'Common';
     this.stats = {};
@@ -53,6 +54,9 @@ export default class Weapon {
     this.damageComponents = Array.isArray(definition.damageComponents)
       ? structuredClone(definition.damageComponents)
       : null;
+    this.statusEffects = Array.isArray(definition.statusEffects)
+      ? structuredClone(definition.statusEffects)
+      : definition.statusEffects ? [structuredClone(definition.statusEffects)] : [];
     this.baseStats = structuredClone(definition.stats);
     this.variantBaseStats = structuredClone(definition.stats);
     this.stats = structuredClone(definition.stats);
@@ -227,6 +231,14 @@ export default class Weapon {
     if (handling) {
       entries.push({ label: "Move speed while firing", value: `${fixed(handling.firingMovementMultiplier * 100, 0)}%` });
       entries.push({ label: "Aim rotation", value: `${fixed(handling.aimRotationDegPerSecond, 0)}°/s` });
+    }
+    if (Array.isArray(this.statusEffects) && this.statusEffects.length > 0) {
+      const statusSummary = this.statusEffects.map(effect => {
+        const id = String(effect?.id ?? "status").replace(/[-_]/g, " ");
+        const chance = Number.isFinite(effect?.chance) ? Math.max(0, Math.min(1, effect.chance)) : 1;
+        return `${id}${chance < 1 ? ` (${fixed(chance * 100, 0)}%)` : ""}`;
+      }).join(", ");
+      entries.push({ label: "On-hit effects", value: statusSummary });
     }
     if (this.enhancementLevel > 0) {
       entries.unshift({ label: "Enhancement", value: `+${this.enhancementLevel}` });
@@ -589,7 +601,11 @@ export default class Weapon {
     );
 
     projectile.weapon = this;
-    if (projectile.sprite) projectile.sprite.weapon = this;
+    projectile.statusEffects = structuredClone(this.statusEffects ?? []);
+    if (projectile.sprite) {
+      projectile.sprite.weapon = this;
+      projectile.sprite.statusEffects = projectile.statusEffects;
+    }
     this.onProjectileCreated(projectile);
 
 

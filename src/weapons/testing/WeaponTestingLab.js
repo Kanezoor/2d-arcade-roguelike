@@ -35,6 +35,7 @@ function getWeaponSnapshot(weapon) {
     moduleIds: (weapon?.modules ?? []).map(module => module?.id).filter(Boolean).sort(),
     activeSynergies: (weapon?.getActiveModuleSynergies?.() ?? []).map(item => item.id).sort(),
     damageComponents: Array.isArray(weapon?.damageComponents) ? clone(weapon.damageComponents) : null,
+    statusEffects: Array.isArray(weapon?.statusEffects) ? clone(weapon.statusEffects) : [],
     variantSnapshot: variant ? clone(variant) : null,
     effectiveStats: getEffectiveStats(weapon),
     displayedStats: (weapon?.getStatDisplayEntries?.() ?? []).map(entry => ({ label: entry.label, value: entry.value })),
@@ -87,6 +88,10 @@ export default class WeaponTestingLab {
     this.scene = scene ?? null;
     this.runState = runState ?? null;
     this.state = this.loadState();
+
+    // Passive live DPS is intentionally independent from opt-in test recording.
+    // It is transient because event timestamps belong to the current scene clock.
+    this.liveDamageEvents = [];
 
     // Phaser's scene clock resets when a scene is reconstructed. Continue an
     // in-progress recording from its last persisted elapsed duration.
@@ -197,6 +202,47 @@ export default class WeaponTestingLab {
     session.elapsedMs = Math.max(0, session.lastEventAt - session.startedAt);
   }
 
+  recordLiveDamage(weapon, target, appliedDamage, timestamp = this.now()) {
+    const player = this.scene?.player;
+    // The passive meter measures player output, not damage from any future
+    // enemy-owned weapon that might also use the central DamageSystem.
+    if (player && weapon?.owner && weapon.owner !== player) return false;
+    if (!weapon || !target || !(appliedDamage > 0)) return false;
+
+    const eventTimestamp = finite(timestamp, this.now());
+    this.liveDamageEvents.push({
+      timestamp: eventTimestamp,
+      damage: Math.max(0, finite(appliedDamage)),
+      weaponId: weapon.id ?? "unknown",
+      weaponName: weapon.displayName ?? weapon.name ?? weapon.id ?? "Unknown weapon",
+    });
+
+    // Keep a bounded, one-second event window. It runs even when no report is
+    // being recorded and is deliberately not persisted across scene clocks.
+    this.liveDamageEvents = this.liveDamageEvents
+      .filter(event => event.timestamp >= eventTimestamp - 1000)
+      .slice(-500);
+    return true;
+  }
+
+  getAlwaysOnLiveSummary() {
+    const now = this.now();
+    this.liveDamageEvents = this.liveDamageEvents.filter(event => {
+      const age = now - finite(event.timestamp, -Infinity);
+      return age >= 0 && age <= 1000;
+    });
+
+    const damage = this.liveDamageEvents.reduce((sum, event) => sum + Math.max(0, finite(event.damage)), 0);
+    const weapons = [...new Set(this.liveDamageEvents.map(event => event.weaponName))];
+    return {
+      liveDps: damage,
+      damageLastSecond: damage,
+      hitsLastSecond: this.liveDamageEvents.length,
+      weaponNames: weapons,
+      lastWeaponName: this.liveDamageEvents.at(-1)?.weaponName ?? null,
+    };
+  }
+
   recordDamage(weapon, target, {
     requestedDamage = 0,
     appliedDamage = 0,
@@ -205,14 +251,19 @@ export default class WeaponTestingLab {
     damageType = "unknown",
     damageResolution = null,
   } = {}) {
-    const session = this.state.activeSession;
-    if (!this.matchesWeapon(weapon) || !session || !target) return false;
-
     const applied = Math.max(0, finite(appliedDamage));
-    if (applied <= 0) return false;
+    if (!weapon || !target || applied <= 0) return false;
 
-    // Keep a compact one-second rolling window for the live DPS readout.
-    // Historical totals and report calculations remain completely separate.
+    // Always update the passive meter first. Saved test reports remain opt-in
+    // and continue to accept only hits from their selected weapon instance.
+    this.recordLiveDamage(weapon, target, applied, timestamp);
+
+    const session = this.state.activeSession;
+    if (!this.matchesWeapon(weapon) || !session) return true;
+
+    // Keep a compact one-second rolling window for the recording-specific
+    // live DPS readout as well. Historical totals and report calculations
+    // remain completely separate.
     session.recentDamageEvents ??= [];
     session.recentDamageEvents.push({ timestamp: finite(timestamp), damage: applied });
     session.recentDamageEvents = session.recentDamageEvents

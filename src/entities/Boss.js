@@ -10,6 +10,11 @@ export default class Boss {
 
     this.maxHealth = 100;
     this.health = this.maxHealth;
+    this.statusEffectConfig = { enabled: true, acceptedIds: null, immunities: [], resistances: {} };
+    this.statusEffectImmunities = [];
+    this.statusEffectResistances = {};
+    this.activeStatusEffects = new Map();
+    this.statusStunnedUntil = 0;
 
     this.phase = 1;
 
@@ -23,8 +28,18 @@ export default class Boss {
     
   }
 
+  canReceiveStatusEffect(statusEffectId) {
+    if (this.isDead || this.statusEffectConfig?.enabled === false) return false;
+    const accepted = this.statusEffectConfig?.acceptedIds;
+    return accepted == null || (Array.isArray(accepted) && accepted.includes(statusEffectId));
+  }
+
   update(delta) {
     if (this.isDead) return;
+    if (this.scene?.statusEffectSystem?.isStunned?.(this)) {
+      this.sprite?.setVelocity?.(0, 0);
+      return;
+    }
 
     if (this.burstShotsRemaining > 0) {
       this.burstTimer -= delta;
@@ -176,6 +191,7 @@ export default class Boss {
   die() {
 
     this.isDead = true;
+    this.scene?.statusEffectSystem?.clearTarget?.(this);
 
     this.sprite.destroy();
 
