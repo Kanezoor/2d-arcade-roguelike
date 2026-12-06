@@ -7,6 +7,7 @@ import { updateCoverCombatAI } from "../ai/CoverCombatAI.js";
 import { updateSkirmisherAI } from "../ai/SkirmisherAI.js";
 import { updateSummonerAI } from "../ai/SummonerAI.js";
 import { updateGuardianAI } from "../ai/GuardianAI.js";
+import { resolveEnemyCounterplayProfileId } from "../combat/EnemyCounterplayProfileRegistry.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
   const environment = scene.roomManager?.roomEnvironment;
@@ -298,6 +299,11 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
   config.spawnRole = spawnOptions.role ?? null;
   config.isSummoned = Boolean(spawnOptions.summoned);
   config.summonedBy = spawnOptions.summonedBy ?? null;
+  config.counterplayProfileId = resolveEnemyCounterplayProfileId(
+    enemyType,
+    spawnOptions.counterplayProfileId,
+    Boolean(spawnOptions.summoned),
+  );
   return new Enemy(sprite, config, scene);
 }
 

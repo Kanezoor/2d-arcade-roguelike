@@ -1,5 +1,6 @@
 import Projectile from "./Projectile.js";
 import { createParticles } from "../particles.js";
+import { enemyCounterplayProfileRegistry } from "../combat/EnemyCounterplayProfileRegistry.js";
 
 
 export default class Enemy {
@@ -22,12 +23,19 @@ export default class Enemy {
     this.xp = config.xp ?? 0;
     this.color = config.color;
     this.knockbackResistance = config.knockbackResistance;
-    const statusConfig = config.statusEffects && typeof config.statusEffects === "object" ? config.statusEffects : {};
+    this.counterplayProfileId = config.counterplayProfileId ?? "standard";
+    const counterplay = enemyCounterplayProfileRegistry.resolve(this.counterplayProfileId, {
+      damageDefense: config.damageDefense ?? {},
+      statusEffects: config.statusEffects ?? {},
+    });
+    this.damageDefense = counterplay.damageDefense;
     this.statusEffectConfig = {
-      enabled: statusConfig.enabled !== false,
-      acceptedIds: statusConfig.acceptedIds ?? null,
-      immunities: Array.isArray(statusConfig.immunities) ? [...statusConfig.immunities] : [],
-      resistances: { ...(statusConfig.resistances ?? {}) },
+      enabled: counterplay.statusEffects.enabled !== false,
+      acceptedIds: counterplay.statusEffects.acceptedIds ?? null,
+      immunities: Array.isArray(counterplay.statusEffects.immunities)
+        ? [...counterplay.statusEffects.immunities]
+        : [],
+      resistances: { ...(counterplay.statusEffects.resistances ?? {}) },
     };
     this.statusEffectImmunities = [...this.statusEffectConfig.immunities];
     this.statusEffectResistances = { ...this.statusEffectConfig.resistances };

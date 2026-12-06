@@ -921,7 +921,9 @@ export default class RoomManager {
     bossSprite.setFixedRotation();
     this.scene.bosses.add(bossSprite);
 
-    this.boss = new Boss(bossSprite, this.scene);
+    this.boss = new Boss(bossSprite, this.scene, {
+      counterplayProfileId: room.bossCounterplayProfileId ?? "standard",
+    });
   }
 
   bossDefeated() {

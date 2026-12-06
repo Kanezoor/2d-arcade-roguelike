@@ -1,7 +1,8 @@
 import Projectile from "./Projectile.js";
+import { enemyCounterplayProfileRegistry } from "../combat/EnemyCounterplayProfileRegistry.js";
 export default class Boss {
 
-  constructor(sprite, scene) {
+  constructor(sprite, scene, config = {}) {
 
     this.scene = scene;
     this.sprite = sprite;
@@ -10,9 +11,22 @@ export default class Boss {
 
     this.maxHealth = 100;
     this.health = this.maxHealth;
-    this.statusEffectConfig = { enabled: true, acceptedIds: null, immunities: [], resistances: {} };
-    this.statusEffectImmunities = [];
-    this.statusEffectResistances = {};
+    this.counterplayProfileId = config.counterplayProfileId ?? "standard";
+    const counterplay = enemyCounterplayProfileRegistry.resolve(this.counterplayProfileId, {
+      damageDefense: config.damageDefense ?? {},
+      statusEffects: config.statusEffects ?? {},
+    });
+    this.damageDefense = counterplay.damageDefense;
+    this.statusEffectConfig = {
+      enabled: counterplay.statusEffects.enabled !== false,
+      acceptedIds: counterplay.statusEffects.acceptedIds ?? null,
+      immunities: Array.isArray(counterplay.statusEffects.immunities)
+        ? [...counterplay.statusEffects.immunities]
+        : [],
+      resistances: { ...(counterplay.statusEffects.resistances ?? {}) },
+    };
+    this.statusEffectImmunities = [...this.statusEffectConfig.immunities];
+    this.statusEffectResistances = { ...this.statusEffectConfig.resistances };
     this.activeStatusEffects = new Map();
     this.statusStunnedUntil = 0;
 

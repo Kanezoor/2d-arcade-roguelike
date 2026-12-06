@@ -61,6 +61,7 @@ export default class RoomDefinition {
     cameraMode,
     isStartRoom = false,
     isBossRoom = false,
+    bossCounterplayProfileId = null,
     initiallyLocked = false,
     ports = [],
     outlinePoints = null,
@@ -155,6 +156,9 @@ export default class RoomDefinition {
     this.cameraMode = resolvedCameraMode;
     this.isStartRoom = Boolean(isStartRoom);
     this.isBossRoom = Boolean(isBossRoom || type === "boss");
+    this.bossCounterplayProfileId = typeof bossCounterplayProfileId === "string" && bossCounterplayProfileId.trim()
+      ? bossCounterplayProfileId.trim().toLowerCase()
+      : null;
     this.initiallyLocked = Boolean(initiallyLocked);
 
     if (outlinePoints !== null && (
@@ -445,6 +449,7 @@ export default class RoomDefinition {
       cameraMode: this.cameraMode,
       isStartRoom: this.isStartRoom,
       isBossRoom: this.isBossRoom,
+      bossCounterplayProfileId: this.bossCounterplayProfileId,
       initiallyLocked: this.initiallyLocked,
       outlinePoints: this.outlinePoints?.map(point => ({ ...point })) ?? null,
       roomLayout: cloneSerializable(this.roomLayout),

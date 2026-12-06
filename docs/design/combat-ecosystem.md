@@ -172,3 +172,16 @@ The first reusable interactions are target-state combinations:
 Interactions are active only while all required effects coexist on the same
 target. They are resolved centrally rather than implemented in individual
 weapon classes.
+
+## Implemented Counterplay Profiles (H.14.4.10)
+
+Enemy counterplay is configured through reusable profiles rather than
+weapon-specific special cases. Current mappings include Armored Brutes,
+Construct Guardians, Organic Summoners and Agile Skirmishers. Profiles combine
+damage resistances/vulnerabilities with status-effect resistance/immunity.
+Blue, Ranged and Charger enemies remain on the standard profile. Summoned
+minions default to standard unless explicitly configured otherwise.
+
+Reusable Crystalline and Shock Resistant profiles are registered for future
+archetypes but are not assigned to current spawns. Boss rooms can optionally
+select a counterplay profile; existing boss rooms remain neutral by default.

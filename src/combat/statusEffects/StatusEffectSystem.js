@@ -217,9 +217,13 @@ export default class StatusEffectSystem {
 
     const appliedTargets = [];
     const sourceDamage = Math.max(0, finite(context.appliedDamage, finite(context.baseDamage, 0)));
-    const ratio = Math.max(0, finite(spec.chainDamageRatio, definition.chainDamageRatio)) * interaction.damageMultiplier;
+    const baseRatio = Math.max(0, finite(spec.chainDamageRatio, definition.chainDamageRatio));
     const minimum = Math.max(0, finite(spec.minimumChainDamage, definition.minimumChainDamage));
-    const chainDamage = Math.max(minimum, sourceDamage * ratio) * (1 - primaryResistance);
+    // Apply the minimum to the base chain hit first, then apply active
+    // interaction bonuses. Otherwise the minimum floor masks bonuses for
+    // low-damage weapons (for example 1.0 * 1.20 was still clamped to 1.0).
+    const baseChainDamage = Math.max(minimum, sourceDamage * baseRatio);
+    const chainDamage = baseChainDamage * interaction.damageMultiplier * (1 - primaryResistance);
     const source = context.weapon?.owner ?? context.source ?? null;
 
     for (const candidate of candidates) {
