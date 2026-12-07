@@ -82,19 +82,39 @@ export default class EnvironmentalDamageSystem {
     const components = getDamageComponents(context);
     const resolvedComponents = components.map(component => {
       const type = String(component.type ?? "physical").toLowerCase();
+      const damage = Math.max(0, component.damage);
+      const hardness = Number.isFinite(layer.hardness) ? layer.hardness : material.hardness;
+
+      // Environmental DoT ticks have already been resolved against the exposed
+      // material's flammability/corrosion susceptibility by the reaction system.
+      // Applying ordinary impact resistance and penetration again would double-
+      // mitigate those ticks (for example, wood's fire multiplier nearly erased
+      // the very fire damage its flammability had just calculated).
+      if (context.preResolvedStructuralDamage === true) {
+        return {
+          damageType: type,
+          sourceDamage: damage,
+          damageMultiplier: 1,
+          penetrationMultiplier: 1,
+          penetrationPower: damage,
+          hardness,
+          penetrationFactor: 1,
+          structuralDamage: damage,
+          preResolved: true,
+        };
+      }
+
       const multiplier = resolveMultiplier(
         material,
         type,
-        { ...(legacyConfig.damageMultipliers ?? {}), ...(layer.damageMultipliers ?? {}) },
+        { ...(legacyConfig.damageMultipliers ?? {}), ...(context.environmentalDamageMultipliers ?? {}), ...(layer.damageMultipliers ?? {}) },
         Number.isFinite(legacyConfig.defaultDamageMultiplier) ? legacyConfig.defaultDamageMultiplier : null,
       );
-      const damage = Math.max(0, component.damage);
       const typeDefinition = damageTypeRegistry.get(type);
       const penetrationMultiplier = weaponPenetration ??
         DEFAULT_PENETRATION_MULTIPLIERS[type] ??
         DEFAULT_PENETRATION_MULTIPLIERS[typeDefinition.defenseFamily] ?? 1;
       const penetrationPower = damage * penetrationMultiplier;
-      const hardness = Number.isFinite(layer.hardness) ? layer.hardness : material.hardness;
       const penetrationFactor = hardness <= 0
         ? 1
         : clamp(penetrationPower / hardness, material.minimumPenetrationFactor, 1);
@@ -108,6 +128,7 @@ export default class EnvironmentalDamageSystem {
         hardness,
         penetrationFactor,
         structuralDamage: Number.isFinite(structuralDamage) ? Math.max(0, structuralDamage) : 0,
+        preResolved: false,
       };
     });
     const totalDamage = resolvedComponents.reduce((sum, component) => sum + component.structuralDamage, 0);

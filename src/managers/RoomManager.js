@@ -31,6 +31,22 @@ import { createDefaultEnemyEncounterPlanner } from "../world/EnemyEncounterPlann
 import { resolveRoomPlayerSpawnPosition } from "../world/RoomPlayerSpawnResolver.js";
 import DamageSystem from "../combat/DamageSystem.js";
 
+function resolveEnvironmentalAttackContext(damageContext = {}, gameObject = null) {
+  const source = damageContext.source;
+  const weapon = damageContext.weapon ?? source?.weapon ?? source?.projectile?.weapon ??
+    source?.owner?.activeWeapon ?? source?.projectile?.owner?.activeWeapon ?? null;
+  const statusEffects = damageContext.statusEffects ?? source?.statusEffects ??
+    source?.projectile?.statusEffects ?? weapon?.getEffectiveStatusEffects?.() ?? weapon?.statusEffects ?? [];
+  return {
+    ...damageContext,
+    source,
+    weapon,
+    statusEffects: Array.isArray(statusEffects) ? statusEffects : (statusEffects ? [statusEffects] : []),
+    target: gameObject ?? damageContext.target ?? null,
+    baseDamage: Number.isFinite(damageContext.baseDamage) ? damageContext.baseDamage : 0,
+  };
+}
+
 export default class RoomManager {
   constructor(scene) {
     this.scene = scene;
@@ -819,36 +835,57 @@ export default class RoomManager {
     this.roomEnvironment = null;
   }
 
-  damageEnvironmentalObject(gameObject, damageContext) {
-    const context = {
-      ...damageContext,
-      target: gameObject,
-      baseDamage: Number.isFinite(damageContext?.baseDamage) ? damageContext.baseDamage : 0,
-    };
+  canReactToEnvironmentalImpact(gameObject, damageContext = {}) {
+    const context = resolveEnvironmentalAttackContext(damageContext, gameObject);
+    return this.roomEnvironment?.canReactToImpact?.(gameObject, context) ?? false;
+  }
+
+  damageEnvironmentalObject(gameObject, damageContext = {}) {
+    const context = resolveEnvironmentalAttackContext(damageContext, gameObject);
     const damageResolution = DamageSystem.calculate(context);
     const result = this.roomEnvironment?.applyDamageToObject(gameObject, {
-      ...damageContext,
+      ...context,
       baseDamage: damageResolution.finalDamage,
       damageResolution,
     }) ?? {
       applied: false,
       destroyed: false,
       damage: 0,
+      reactions: [],
     };
     result.damageResolution = damageResolution;
     result.requestedDamage = context.baseDamage;
-    const weapon = damageContext?.weapon ??
-      damageContext?.source?.weapon ??
-      damageContext?.source?.projectile?.weapon ??
-      null;
-    if (weapon && result.applied) {
+    if (context.weapon && result.applied) {
       this.scene?.weaponTestingLab?.recordEnvironmentDamage?.(
-        weapon,
+        context.weapon,
         result,
         this.scene?.time?.now ?? 0,
       );
     }
     return result;
+  }
+
+  applyEnvironmentalLineReactions(start, end, damageContext = {}) {
+    const context = resolveEnvironmentalAttackContext(damageContext);
+    const instances = this.roomEnvironment?.getReactiveObjectsAlongSegment?.(start, end, context) ?? [];
+    const results = [];
+    for (const instance of instances) {
+      results.push(this.damageEnvironmentalObject(instance.gameObject, {
+        ...context,
+        target: instance.gameObject,
+        hitX: instance.placement.x,
+        hitY: instance.placement.y,
+      }));
+    }
+    return results;
+  }
+
+  updateEnvironment(deltaMs) {
+    // isTransitioning is also the encounter-clear latch set by completeRoom().
+    // The room remains loaded after combat ends, so its elemental hazards must
+    // keep ticking until the scene actually begins a room transition.
+    if (this.scene?.isRoomTransitioning || this.scene?.isGameOver) return;
+    this.roomEnvironment?.update?.(deltaMs);
   }
 
   clearRoomWalls() {

@@ -211,6 +211,10 @@ function normalizeDefinition(input) {
   const destructible = normalizeDestructible(input.destructible, input.id);
   const metadata = clone(input.metadata ?? {});
   const structure = normalizeStructure(input.structure, input.id, destructible, metadata);
+  const reactions = clone(input.reactions ?? {});
+  if (!reactions || typeof reactions !== "object" || Array.isArray(reactions)) {
+    throw new TypeError(`Environmental object "${input.id}" reactions must be an object.`);
+  }
 
   return {
     id: input.id,
@@ -227,6 +231,7 @@ function normalizeDefinition(input) {
     hazard,
     destructible,
     structure,
+    reactions,
     metadata,
   };
 }
@@ -351,6 +356,50 @@ export function createDefaultEnvironmentalObjectRegistry() {
           ],
         },
         metadata: { material: "composite", tags: ["layered", "reinforced"] },
+      },
+      {
+        id: "steel_conduit",
+        name: "Steel Conduit",
+        category: "cover",
+        description: "A conductive steel service conduit that can carry electrical arcs and be damaged by corrosion.",
+        visual: { shape: "rectangle", fillColor: 0x83a9b8, strokeColor: 0x315765, strokeWidth: 5, depth: -1 },
+        collision: { mode: "solid", shape: "rectangle", blocksMovement: true, blocksProjectiles: true },
+        destructible: {
+          maxHealth: 8,
+          stages: [
+            { healthRatioBelow: 0.62, visual: { fillColor: 0x52636e, strokeColor: 0x25333b } },
+            { healthRatioBelow: 0.28, visual: { fillColor: 0x39464e, strokeColor: 0x1e292f, alpha: 0.9 } },
+          ],
+          destroyedVisual: { fillColor: 0x303a40, strokeColor: 0x1c252a, strokeWidth: 2, alpha: 0.55 },
+          debris: { count: 4, color: 0x71828c, size: 6, durationMs: 360 },
+        },
+        structure: { layers: [{ materialId: "steel", maxIntegrity: 8 }] },
+        metadata: {
+          material: "steel",
+          tags: ["conductive", "machinery"],
+          interactionLabel: "STEEL CONDUIT",
+          interactionLabelColor: "#172a32",
+          interactionLabelBackground: "#a9d2df",
+        },
+      },
+      {
+        id: "water_pool",
+        name: "Shallow Water Spill",
+        category: "terrain",
+        description: "A shallow conductive water patch. Electrical damage can temporarily electrify the surface.",
+        visual: { shape: "ellipse", fillColor: 0x159bd0, strokeColor: 0x83e4ff, strokeWidth: 3, alpha: 0.78, depth: -2 },
+        collision: { mode: "sensor", shape: "ellipse", blocksMovement: false, blocksProjectiles: false },
+        structure: { layers: [{ materialId: "water" }] },
+        reactions: {
+          electrifiedHazard: { damage: 3, cooldownMs: 850, affects: ["player", "enemy", "trainingDummy"], damageType: "electric" },
+        },
+        metadata: {
+          material: "water",
+          tags: ["liquid", "conductive", "floor-surface"],
+          interactionLabel: "WATER",
+          interactionLabelColor: "#ffffff",
+          interactionLabelBackground: "#12628d",
+        },
       },
       {
         id: "pit",

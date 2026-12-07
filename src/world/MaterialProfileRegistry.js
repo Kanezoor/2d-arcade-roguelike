@@ -192,6 +192,17 @@ export function createDefaultMaterialProfileRegistry() {
         tags: ["metal", "conductive"],
       },
       {
+        id: "water",
+        name: "Water",
+        description: "A conductive liquid surface that can carry electrical arcs while remaining non-structural.",
+        hardness: 0,
+        minimumPenetrationFactor: 0,
+        defaultDamageMultiplier: 0,
+        damageMultipliers: {},
+        traits: { flammability: 0, conductivity: 0.96, corrosionResistance: 0.98, thermalResistance: 0.05, electricalResistance: 0.03, radiationResistance: 0.2 },
+        tags: ["liquid", "conductive", "non-structural"],
+      },
+      {
         id: "void",
         name: "Void / Empty Space",
         description: "A non-physical environmental region; not a structural material.",

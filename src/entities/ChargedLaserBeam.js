@@ -73,10 +73,16 @@ export default class ChargedLaserBeam {
     const effectiveStats = this.weapon?.getEffectiveChargedStats?.() ?? this.stats;
     const beamEnd = getBeamEndPoint(startX, startY, angle, effectiveStats.range, obstacles, width / 2);
     const line = new Phaser.Geom.Line(startX, startY, beamEnd.x, beamEnd.y);
+    this.scene.roomManager?.applyEnvironmentalLineReactions?.(
+      { x: startX, y: startY },
+      { x: beamEnd.x, y: beamEnd.y },
+      { source: this, weapon: this.weapon, baseDamage: damage, type: DamageType.LASER, hitX: beamEnd.x, hitY: beamEnd.y },
+    );
 
     if (beamEnd.blockingObject?.environmentalObject?.destructible) {
       this.scene.roomManager?.damageEnvironmentalObject?.(beamEnd.blockingObject, {
         source: this,
+        weapon: this.weapon,
         target: beamEnd.blockingObject,
         baseDamage: damage,
         type: DamageType.LASER,

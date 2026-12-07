@@ -1,12 +1,15 @@
 import { createDefaultEnvironmentalObjectRegistry } from "./EnvironmentalObjectRegistry.js";
 import { createDefaultMaterialProfileRegistry } from "./MaterialProfileRegistry.js";
 import EnvironmentalDamageSystem from "./EnvironmentalDamageSystem.js";
+import EnvironmentalReactionSystem from "./EnvironmentalReactionSystem.js";
 import { isPointInsideRoom } from "./RoomGeometry.js";
 import {
   getEnvironmentalObjectSupportRadius,
   pointOverlapsEnvironmentalObject,
   segmentIntersectsEnvironmentalObject,
 } from "./CoverGeometry.js";
+
+const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
 
 function isValidPlacement(placement) {
   return placement &&
@@ -36,6 +39,7 @@ export default class RoomEnvironmentRuntime {
     materialRegistry = createDefaultMaterialProfileRegistry(),
     roomState = null,
     onWarning = message => console.warn(message),
+    random = Math.random,
   } = {}) {
     if (!scene || !scene.add || !scene.matter?.add?.gameObject) {
       throw new TypeError("RoomEnvironmentRuntime requires a Phaser scene with Matter support.");
@@ -48,12 +52,14 @@ export default class RoomEnvironmentRuntime {
     this.registry = registry;
     this.materialRegistry = materialRegistry;
     this.structuralDamageSystem = new EnvironmentalDamageSystem({ materialRegistry });
+    this.clockNow = finite(scene?.time?.now, 0);
     this.roomState = roomState;
     this.onWarning = onWarning;
     this.objects = [];
     this.byPlacementId = new Map();
     this.debrisObjects = [];
     this.isDestroyed = false;
+    this.reactionSystem = new EnvironmentalReactionSystem(this, { random });
 
     const placements = room.roomLayout?.placements ?? [];
     for (const placement of placements) this.createPlacement(placement);
@@ -101,6 +107,210 @@ export default class RoomEnvironmentRuntime {
       maxHealth: instance.maxHealth,
       layerHealth: [...instance.layerHealth],
       destroyed: instance.isDestroyed,
+    });
+  }
+
+  restoreElementalEffects(placementId) {
+    const saved = this.roomState?.getEnvironmentalObjectEffects?.(placementId) ?? {};
+    const effects = {};
+    if (saved.fire && Number.isFinite(saved.fire.remainingMs) && saved.fire.remainingMs > 0) {
+      effects.fire = {
+        expiresAt: this.clockNow + saved.fire.remainingMs,
+        nextTickAt: this.clockNow + Math.max(0, finite(saved.fire.tickInMs, 1000)),
+        nextSpreadAt: this.clockNow + Math.max(0, finite(saved.fire.spreadInMs, 1350)),
+        intensity: Math.max(1, Math.min(3, Math.floor(finite(saved.fire.intensity, 1)))),
+        sourcePower: Math.max(0.5, Math.min(2, finite(saved.fire.sourcePower, 1))),
+        spreadTargets: Array.isArray(saved.fire.spreadTargets) ? saved.fire.spreadTargets.slice(0, 2) : [],
+        chainId: typeof saved.fire.chainId === "string" ? saved.fire.chainId : `fire:${placementId}:restored`,
+        chainSpreadCount: Math.max(0, Math.min(3, Math.floor(finite(saved.fire.chainSpreadCount, 0)))),
+      };
+    }
+    if (saved.corrosion && Number.isFinite(saved.corrosion.remainingMs) && saved.corrosion.remainingMs > 0) {
+      effects.corrosion = {
+        expiresAt: this.clockNow + saved.corrosion.remainingMs,
+        nextTickAt: this.clockNow + Math.max(0, finite(saved.corrosion.tickInMs, 1000)),
+        intensity: Math.max(1, Math.min(3, Math.floor(finite(saved.corrosion.intensity, 1)))),
+      };
+    }
+    if (saved.shock && Number.isFinite(saved.shock.remainingMs) && Number.isFinite(saved.shock.cooldownRemainingMs) &&
+        Math.max(saved.shock.remainingMs, saved.shock.cooldownRemainingMs) > 0) {
+      effects.shock = {
+        expiresAt: this.clockNow + Math.max(0, saved.shock.remainingMs),
+        cooldownUntil: this.clockNow + Math.max(0, saved.shock.cooldownRemainingMs),
+      };
+    }
+    return effects;
+  }
+
+  persistElementalEffects(instance) {
+    if (!instance || !this.roomState?.setEnvironmentalObjectEffects) return;
+    const now = this.clockNow;
+    const source = instance.elementalEffects ?? {};
+    const effects = {};
+    if (source.fire && source.fire.expiresAt > now) {
+      effects.fire = {
+        remainingMs: source.fire.expiresAt - now,
+        tickInMs: Math.max(0, source.fire.nextTickAt - now),
+        spreadInMs: Math.max(0, source.fire.nextSpreadAt - now),
+        intensity: source.fire.intensity,
+        sourcePower: source.fire.sourcePower,
+        spreadTargets: [...(source.fire.spreadTargets ?? [])].slice(0, 2),
+        chainId: source.fire.chainId,
+        chainSpreadCount: source.fire.chainSpreadCount ?? 0,
+      };
+    }
+    if (source.corrosion && source.corrosion.expiresAt > now) {
+      effects.corrosion = {
+        remainingMs: source.corrosion.expiresAt - now,
+        tickInMs: Math.max(0, source.corrosion.nextTickAt - now),
+        intensity: source.corrosion.intensity,
+      };
+    }
+    if (source.shock && source.shock.cooldownUntil > now) {
+      effects.shock = {
+        remainingMs: Math.max(0, source.shock.expiresAt - now),
+        cooldownRemainingMs: source.shock.cooldownUntil - now,
+      };
+    }
+    this.roomState.setEnvironmentalObjectEffects(instance.placement.id, effects);
+  }
+
+  updateReactionMarker(instance) {
+    if (!instance) return;
+    const effects = instance.elementalEffects ?? {};
+    const active = [];
+    const now = this.clockNow;
+    if (effects.fire?.expiresAt > now) active.push("FIRE");
+    if (effects.shock?.expiresAt > now) {
+      active.push(instance.definition.id === "water_pool" ? "ELECTRIFIED" : "ARC");
+    }
+    if (effects.corrosion?.expiresAt > now) active.push("ACID");
+
+    const recentDamage = (instance.damageFeedbackEvents ?? []).filter(event => event.expiresAt > now);
+    const showIntegrity = Boolean(instance.definition.destructible && (active.length || recentDamage.length));
+    const lines = [];
+    if (active.length) lines.push(active.join("  "));
+    if (showIntegrity) {
+      lines.push(`HP ${Math.max(0, instance.health).toFixed(1)} / ${instance.maxHealth.toFixed(1)}`);
+    }
+    if (recentDamage.length) {
+      const mostRecentByType = new Map();
+      for (const event of recentDamage) mostRecentByType.set(event.type, event);
+      lines.push([...mostRecentByType.values()]
+        .slice(-3)
+        .map(event => `${event.label} -${event.amount.toFixed(2)}`)
+        .join("  "));
+    }
+    const markerText = lines.join("\n");
+    const isVisible = markerText.length > 0;
+
+    if (isVisible && !instance.reactionMarker && typeof this.scene.add.text === "function") {
+      const marker = this.scene.add.text(
+        instance.placement.x,
+        instance.placement.y - instance.placement.height / 2 - (lines.length > 1 ? 20 : 12),
+        markerText,
+        {
+          fontFamily: "Arial, sans-serif",
+          fontSize: "10px",
+          color: "#ffffff",
+          backgroundColor: "#20242a",
+          padding: { x: 4, y: 3 },
+          align: "center",
+        },
+      );
+      marker.setOrigin?.(0.5, 0.5);
+      marker.setDepth?.((instance.definition.visual.depth ?? -1) + 10);
+      instance.reactionMarker = marker;
+    }
+    if (instance.reactionMarker) {
+      instance.reactionMarker.setText?.(markerText);
+      instance.reactionMarker.setPosition?.(
+        instance.placement.x,
+        instance.placement.y - instance.placement.height / 2 - (lines.length > 1 ? 20 : 12),
+      );
+      instance.reactionMarker.setVisible?.(isVisible);
+    }
+  }
+
+  recordDamageFeedback(instance, amount, damageType) {
+    if (!instance || !Number.isFinite(amount) || amount <= 0) return;
+    const type = String(damageType ?? "impact").toLowerCase();
+    const labels = {
+      fire: "FIRE",
+      thermal: "FIRE",
+      corrosive: "ACID",
+      corrosion: "ACID",
+      kinetic: "KINETIC",
+      physical: "PHYSICAL",
+      explosive: "EXPLOSIVE",
+      laser: "LASER",
+      energy: "ENERGY",
+      electric: "SHOCK",
+    };
+    const events = (instance.damageFeedbackEvents ?? []).filter(event => event.expiresAt > this.clockNow);
+    events.push({
+      type,
+      label: labels[type] ?? type.toUpperCase(),
+      amount,
+      expiresAt: this.clockNow + 1800,
+    });
+    instance.damageFeedbackEvents = events.slice(-6);
+    this.updateReactionMarker(instance);
+  }
+
+  refreshElementalState(instance, { persist = true } = {}) {
+    if (!instance) return;
+    const effects = instance.elementalEffects ?? {};
+    const electrified = Boolean(effects.shock && effects.shock.expiresAt > this.clockNow);
+    instance.runtimeData.elementalEffects = Object.keys(effects).reduce((result, key) => {
+      const effect = effects[key];
+      if (effect && effect.expiresAt > this.clockNow) result[key] = {
+        intensity: effect.intensity ?? 1,
+        remainingMs: effect.expiresAt - this.clockNow,
+      };
+      return result;
+    }, {});
+    instance.runtimeData.isElectrified = electrified;
+    const electricHazard = instance.definition.reactions?.electrifiedHazard;
+    if (electrified && electricHazard) {
+      instance.runtimeData.hazard = {
+        kind: "electrical",
+        damage: electricHazard.damage,
+        cooldownMs: electricHazard.cooldownMs,
+        affects: [...electricHazard.affects],
+        damageType: electricHazard.damageType ?? "electric",
+      };
+    } else {
+      instance.runtimeData.hazard = instance.definition.hazard;
+    }
+    this.updateReactionMarker(instance);
+    if (persist) this.persistElementalEffects(instance);
+  }
+
+  update(deltaMs) {
+    if (this.isDestroyed || !Number.isFinite(deltaMs) || deltaMs <= 0) return;
+    this.clockNow += deltaMs;
+    this.reactionSystem?.update?.();
+    for (const instance of this.objects) {
+      if (!instance.damageFeedbackEvents?.length) continue;
+      const remaining = instance.damageFeedbackEvents.filter(event => event.expiresAt > this.clockNow);
+      if (remaining.length !== instance.damageFeedbackEvents.length) {
+        instance.damageFeedbackEvents = remaining;
+        this.updateReactionMarker(instance);
+      }
+    }
+  }
+
+  canReactToImpact(target, context = {}) {
+    return this.reactionSystem?.canReactToImpact?.(target, context) ?? false;
+  }
+
+  getReactiveObjectsAlongSegment(start, end, context = {}) {
+    if (!start || !end || ![start.x, start.y, end.x, end.y].every(Number.isFinite)) return [];
+    return this.objects.filter(instance => {
+      if (!instance || instance.gameObject?.active === false || instance.isDestroyed || instance.runtimeData.blocksProjectiles) return false;
+      if (!this.canReactToImpact(instance.gameObject, context)) return false;
+      return segmentIntersectsEnvironmentalObject(start, end, instance);
     });
   }
 
@@ -216,6 +426,8 @@ export default class RoomEnvironmentRuntime {
       exposedMaterialId: null,
       exposedMaterial: null,
       isDestroyed,
+      isElectrified: false,
+      elementalEffects: {},
       lastContactAt: new WeakMap(),
     };
     gameObject.environmentalObject = runtimeData;
@@ -231,10 +443,29 @@ export default class RoomEnvironmentRuntime {
       layerHealth: [...layerHealth],
       activeLayerIndex: -1,
       isDestroyed,
+      elementalEffects: this.restoreElementalEffects(placement.id),
+      reactionMarker: null,
+      identityMarker: null,
+      damageFeedbackEvents: [],
     };
     this.updateExposedLayer(instance);
+    const interactionLabel = definition.metadata?.interactionLabel;
+    if (interactionLabel && typeof this.scene.add.text === "function") {
+      const identityMarker = this.scene.add.text(x, y, interactionLabel, {
+        fontFamily: "Arial, sans-serif",
+        fontSize: "9px",
+        fontStyle: "bold",
+        color: definition.metadata?.interactionLabelColor ?? "#f4fbff",
+        backgroundColor: definition.metadata?.interactionLabelBackground ?? "#24404f",
+        padding: { x: 3, y: 1 },
+      });
+      identityMarker.setOrigin?.(0.5, 0.5);
+      identityMarker.setDepth?.((definition.visual.depth ?? -1) + 5);
+      instance.identityMarker = identityMarker;
+    }
     this.objects.push(instance);
     this.byPlacementId.set(placement.id, instance);
+    this.refreshElementalState(instance, { persist: false });
     return instance;
   }
 
@@ -447,10 +678,13 @@ export default class RoomEnvironmentRuntime {
     instance.health = 0;
     instance.layerHealth = instance.layerHealth.map(() => 0);
     instance.isDestroyed = true;
+    instance.elementalEffects = {};
+    instance.identityMarker?.setVisible?.(false);
     instance.runtimeData.health = 0;
     instance.runtimeData.layerHealth = [...instance.layerHealth];
     instance.runtimeData.isDestroyed = true;
     this.updateExposedLayer(instance);
+    this.refreshElementalState(instance);
     this.removeCollision(instance);
     this.updateVisual(instance, true);
     this.spawnDebris(instance);
@@ -460,24 +694,46 @@ export default class RoomEnvironmentRuntime {
 
   applyDamageToObject(target, context = {}) {
     const instance = this.getInstance(target);
-    if (!instance || instance.isDestroyed || !instance.definition.destructible || instance.gameObject.active === false) {
-      return { applied: false, destroyed: Boolean(instance?.isDestroyed), health: instance?.health ?? null, damage: 0 };
+    if (!instance || instance.isDestroyed || instance.gameObject.active === false) {
+      return { applied: false, destroyed: Boolean(instance?.isDestroyed), health: instance?.health ?? null, damage: 0, reactions: [] };
+    }
+    const elementalReaction = context.skipElementalReactions
+      ? { applied: false, reactions: [] }
+      : this.reactionSystem?.applyImpact?.(instance, context) ?? { applied: false, reactions: [] };
+    if (!instance.definition.destructible) {
+      return {
+        applied: false,
+        destroyed: false,
+        health: null,
+        damage: 0,
+        reactionApplied: elementalReaction.applied,
+        reactions: elementalReaction.reactions,
+        elementalReaction,
+      };
     }
     const baseDamage = context.baseDamage;
     if (!Number.isFinite(baseDamage) || baseDamage <= 0) {
-      return { applied: false, destroyed: false, health: instance.health, damage: 0 };
+      return {
+        applied: false,
+        destroyed: false,
+        health: instance.health,
+        damage: 0,
+        reactionApplied: elementalReaction.applied,
+        reactions: elementalReaction.reactions,
+        elementalReaction,
+      };
     }
 
     const layerIndex = this.getExposedLayerIndex(instance);
     if (layerIndex < 0) {
       this.destroyInstance(instance);
-      return { applied: false, destroyed: true, health: 0, damage: 0 };
+      return { applied: false, destroyed: true, health: 0, damage: 0, reactionApplied: elementalReaction.applied, reactions: elementalReaction.reactions, elementalReaction };
     }
     const layer = instance.definition.structure.layers[layerIndex];
     const material = this.materialRegistry.get(layer.materialId);
     if (!material) {
       this.onWarning(`Environmental object "${instance.definition.id}" references unknown material "${layer.materialId}".`);
-      return { applied: false, destroyed: false, health: instance.health, damage: 0, reason: "unknown-material", materialId: layer.materialId };
+      return { applied: false, destroyed: false, health: instance.health, damage: 0, reason: "unknown-material", materialId: layer.materialId, reactionApplied: elementalReaction.applied, reactions: elementalReaction.reactions, elementalReaction };
     }
 
     const structuralResolution = this.structuralDamageSystem.calculate(
@@ -497,6 +753,9 @@ export default class RoomEnvironmentRuntime {
         materialId: material.id,
         structuralResolution,
         reason: structuralResolution.reason,
+        reactionApplied: elementalReaction.applied,
+        reactions: elementalReaction.reactions,
+        elementalReaction,
       };
     }
 
@@ -516,6 +775,8 @@ export default class RoomEnvironmentRuntime {
       this.updateVisual(instance, false);
       this.persistInstanceState(instance);
     }
+    const feedbackType = context.type ?? structuralResolution.components?.[0]?.damageType ?? "impact";
+    this.recordDamageFeedback(instance, damage, feedbackType);
     return {
       applied: damage > 0,
       destroyed,
@@ -528,6 +789,9 @@ export default class RoomEnvironmentRuntime {
       layerHealth: [...instance.layerHealth],
       exposedMaterialId: instance.runtimeData.exposedMaterialId,
       structuralResolution,
+      reactionApplied: elementalReaction.applied,
+      reactions: elementalReaction.reactions,
+      elementalReaction,
     };
   }
 
@@ -536,6 +800,9 @@ export default class RoomEnvironmentRuntime {
     this.isDestroyed = true;
     for (const instance of this.objects) {
       const gameObject = instance.gameObject;
+      this.persistElementalEffects(instance);
+      instance.reactionMarker?.destroy?.();
+      instance.identityMarker?.destroy?.();
       if (gameObject?.active !== false) gameObject?.destroy?.();
     }
     for (const fragment of this.debrisObjects) fragment?.destroy?.();

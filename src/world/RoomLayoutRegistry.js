@@ -581,6 +581,48 @@ export function createDefaultRoomLayoutRegistry() {
         metadata: { intent: "mixed-material-cover" },
       },
       {
+        id: "wet_maintenance_corner",
+        name: "Wet Maintenance Corner",
+        description: "A shallow water spill sits beside an exposed steel conduit to introduce conductive environmental interactions early.",
+        poolWeights: { starter: 4.0, intermediate: 1.25, complex: 0.75 },
+        density: "light",
+        allowedRoomTypes: ["combat"],
+        minimumSizeTier: "small",
+        variants: [
+          {
+            id: "water-and-conduit",
+            weight: 1,
+            placements: [
+              { id: "water-spill", definitionId: "water_pool", x: 0.30, y: 0.24, width: 0.10, height: 0.075, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "steel-conduit", definitionId: "steel_conduit", x: 0.30, y: 0.37, width: 0.13, height: 0.035, obstaclePools: ["minimal", "mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "early-conductive-interaction", includesWater: true, includesSteel: true },
+      },
+      {
+        id: "wet_maintenance_lane",
+        name: "Wet Maintenance Lane",
+        description: "A few shallow water spills and exposed steel conduits create a temporary electrical hazard opportunity.",
+        poolWeights: { starter: 1.5, intermediate: 3.0, complex: 3.0 },
+        density: "medium",
+        allowedRoomTypes: ["combat"],
+        minimumSizeTier: "small",
+        variants: [
+          {
+            id: "crossed-service-lines",
+            weight: 1,
+            placements: [
+              { id: "water-west", definitionId: "water_pool", x: 0.30, y: 0.34, width: 0.11, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "water-east", definitionId: "water_pool", x: 0.70, y: 0.66, width: 0.11, height: 0.07, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "conduit-north", definitionId: "steel_conduit", x: 0.70, y: 0.34, width: 0.16, height: 0.035, rotation: 0.08, obstaclePools: ["minimal", "mixed", "dangerous"] },
+              { id: "conduit-south", definitionId: "steel_conduit", x: 0.30, y: 0.66, width: 0.16, height: 0.035, rotation: -0.08, obstaclePools: ["minimal", "mixed", "dangerous"] },
+            ],
+          },
+        ],
+        metadata: { intent: "conductive-floor-interactions", includesWater: true },
+      },
+      {
         id: "dense_cover",
         name: "Dense Cover",
         description: "Eight pillars create a dense but deliberately separated cover field in large rooms.",

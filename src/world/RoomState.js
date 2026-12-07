@@ -159,6 +159,31 @@ export default class RoomState {
     return this.getEnvironmentalObjectState(placementId);
   }
 
+  getEnvironmentalObjectEffects(placementId) {
+    if (typeof placementId !== "string" || placementId.trim() === "") {
+      throw new TypeError("Environmental object effects require a non-empty placementId.");
+    }
+    const effects = this.environmentObjectStates[placementId]?.effects;
+    return effects && typeof effects === "object" && !Array.isArray(effects)
+      ? cloneSerializable(effects)
+      : {};
+  }
+
+  setEnvironmentalObjectEffects(placementId, effects) {
+    if (typeof placementId !== "string" || placementId.trim() === "") {
+      throw new TypeError("Environmental object effects require a non-empty placementId.");
+    }
+    if (!effects || typeof effects !== "object" || Array.isArray(effects)) {
+      throw new TypeError("Environmental object effects must be an object.");
+    }
+    const existing = this.environmentObjectStates[placementId] ?? {};
+    if (Object.keys(effects).length === 0) delete existing.effects;
+    else existing.effects = cloneSerializable(effects);
+    if (Object.keys(existing).length === 0) delete this.environmentObjectStates[placementId];
+    else this.environmentObjectStates[placementId] = existing;
+    return this.getEnvironmentalObjectEffects(placementId);
+  }
+
   clearEnvironmentalObjectState(placementId) {
     if (typeof placementId !== "string" || placementId.trim() === "") return false;
     if (!Object.prototype.hasOwnProperty.call(this.environmentObjectStates, placementId)) return false;

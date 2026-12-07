@@ -17,6 +17,7 @@ import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 import TrainingDummyManager from "./testing/TrainingDummyManager.js";
 import { dispatchDeveloperHotkey } from "./input/DeveloperHotkeys.js";
 import StatusEffectSystem from "./combat/statusEffects/StatusEffectSystem.js";
+import { resolveEnvironmentalHazardTarget } from "./world/EnvironmentalHazardTarget.js";
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -212,6 +213,20 @@ export class GameScene extends Phaser.Scene {
 
           if (!objectA || !objectB) {
             return;
+          }
+
+          // Contact hazards can become active while a player, enemy or testing
+          // dummy is already overlapping a sensor surface (for example, electrified water).
+          // The per-target hazard cooldown prevents damage every physics frame.
+          if (objectA === this.player.sprite && objectB.environmentalObject?.hazard) {
+            this.handleEnvironmentalHazardContact(objectB, this.player.sprite);
+          } else if (objectB === this.player.sprite && objectA.environmentalObject?.hazard) {
+            this.handleEnvironmentalHazardContact(objectA, this.player.sprite);
+          }
+          if ((objectA.enemy || objectA.boss || objectA.trainingDummy) && objectB.environmentalObject?.hazard) {
+            this.handleEnvironmentalHazardContact(objectB, objectA);
+          } else if ((objectB.enemy || objectB.boss || objectB.trainingDummy) && objectA.environmentalObject?.hazard) {
+            this.handleEnvironmentalHazardContact(objectA, objectB);
           }
 
           if (
@@ -415,14 +430,15 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // Static environmental cover blocks both player and enemy projectiles.
-    if (objectA.projectile && objectB.environmentalObject?.blocksProjectiles) {
-      this.handleProjectileEnvironmentalCollision(objectA, objectB);
-      return;
+    // Solid cover consumes projectiles. Non-blocking sensor surfaces only react
+    // when the incoming weapon carries a compatible elemental payload.
+    if (objectA.projectile && objectB.environmentalObject) {
+      const handled = this.handleProjectileEnvironmentalCollision(objectA, objectB);
+      if (handled) return;
     }
-    if (objectB.projectile && objectA.environmentalObject?.blocksProjectiles) {
-      this.handleProjectileEnvironmentalCollision(objectB, objectA);
-      return;
+    if (objectB.projectile && objectA.environmentalObject) {
+      const handled = this.handleProjectileEnvironmentalCollision(objectB, objectA);
+      if (handled) return;
     }
 
     if (objectA === this.player.sprite && objectB.environmentalObject?.hazard) {
@@ -433,11 +449,11 @@ export class GameScene extends Phaser.Scene {
       this.handleEnvironmentalHazardContact(objectA, this.player.sprite);
       return;
     }
-    if (objectA.enemy && objectB.environmentalObject?.hazard) {
+    if ((objectA.enemy || objectA.boss || objectA.trainingDummy) && objectB.environmentalObject?.hazard) {
       this.handleEnvironmentalHazardContact(objectB, objectA);
       return;
     }
-    if (objectB.enemy && objectA.environmentalObject?.hazard) {
+    if ((objectB.enemy || objectB.boss || objectB.trainingDummy) && objectA.environmentalObject?.hazard) {
       this.handleEnvironmentalHazardContact(objectA, objectB);
       return;
     }
@@ -553,20 +569,40 @@ export class GameScene extends Phaser.Scene {
   }
 
   handleProjectileEnvironmentalCollision(projectileSprite, obstacleSprite = null) {
-    if (!projectileSprite || projectileSprite.active === false) return;
+    if (!projectileSprite || projectileSprite.active === false || !obstacleSprite?.environmentalObject) return false;
     const projectile = projectileSprite.projectile;
-    if (projectileSprite.team === "player" && obstacleSprite?.environmentalObject?.destructible) {
-      this.roomManager?.damageEnvironmentalObject(obstacleSprite, {
-        source: projectile ?? projectileSprite,
-        target: obstacleSprite,
-        baseDamage: projectile?.getImpactDamage?.() ?? projectileSprite.damage ?? 0,
-        type: projectile?.damageType ?? projectileSprite.damageType ?? DamageType.KINETIC,
-        hitX: projectileSprite.x,
-        hitY: projectileSprite.y,
-      });
+    const weapon = projectile?.weapon ?? projectile?.owner?.activeWeapon ?? projectileSprite.owner?.activeWeapon ?? null;
+    const context = {
+      source: projectile ?? projectileSprite,
+      weapon,
+      statusEffects: projectile?.statusEffects ?? projectileSprite.statusEffects ?? weapon?.getEffectiveStatusEffects?.() ?? [],
+      target: obstacleSprite,
+      baseDamage: projectile?.getImpactDamage?.() ?? projectileSprite.damage ?? 0,
+      type: projectile?.damageType ?? projectileSprite.damageType ?? DamageType.KINETIC,
+      hitX: projectileSprite.x,
+      hitY: projectileSprite.y,
+    };
+    const blocksProjectiles = Boolean(obstacleSprite.environmentalObject.blocksProjectiles);
+    const canReact = projectileSprite.team === "player" &&
+      (obstacleSprite.environmentalObject.destructible || this.roomManager?.canReactToEnvironmentalImpact?.(obstacleSprite, context));
+
+    if (projectileSprite.team === "player" && canReact) {
+      const projectileState = projectile ?? projectileSprite;
+      projectileState.environmentalReactionTargets = projectileState.environmentalReactionTargets ?? new Set();
+      const placementId = obstacleSprite.environmentalObject.placementId ?? obstacleSprite.environmentPlacementId;
+      if (!projectileState.environmentalReactionTargets.has(placementId)) {
+        projectileState.environmentalReactionTargets.add(placementId);
+        this.roomManager?.damageEnvironmentalObject(obstacleSprite, context);
+      }
     }
-    // A shot is still consumed by its impact, even when it damages but does not destroy cover.
-    projectileSprite.destroy();
+    if (blocksProjectiles) {
+      // Solid cover consumes the projectile even when its material is immune.
+      projectileSprite.destroy();
+      return true;
+    }
+    // A non-blocking reactive surface (for example a puddle) can trigger an arc
+    // without behaving like a wall that stops every projectile.
+    return false;
   }
 
   handleEnvironmentalHazardContact(hazardSprite, targetSprite) {
@@ -574,12 +610,10 @@ export class GameScene extends Phaser.Scene {
     const hazard = environmentalObject?.hazard;
     if (!hazard || !targetSprite || this.isGameOver) return false;
 
-    const isPlayer = targetSprite === this.player?.sprite;
-    const isEnemy = Boolean(targetSprite.enemy);
-    const targetKind = isPlayer ? "player" : (isEnemy ? "enemy" : null);
-    if (!targetKind || !hazard.affects.includes(targetKind) || hazard.damage <= 0) return false;
-
-    const target = isPlayer ? this.player : targetSprite.enemy;
+    const resolvedTarget = resolveEnvironmentalHazardTarget(targetSprite, this.player);
+    if (!resolvedTarget || !hazard.affects.includes(resolvedTarget.kind) || hazard.damage <= 0) return false;
+    const isPlayer = resolvedTarget.kind === "player";
+    const target = resolvedTarget.target;
     const now = this.time.now;
     const lastContactAt = environmentalObject.lastContactAt?.get(targetSprite) ?? -Infinity;
     if (now - lastContactAt < hazard.cooldownMs) return false;
@@ -589,7 +623,7 @@ export class GameScene extends Phaser.Scene {
       source: hazardSprite,
       target,
       baseDamage: hazard.damage,
-      type: DamageType.PHYSICAL,
+      type: hazard.damageType ?? DamageType.PHYSICAL,
       hitX: hazardSprite.x,
       hitY: hazardSprite.y,
       knockBackStrength: 0,
@@ -863,6 +897,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.statusEffectSystem?.update?.(frameDelta);
+    this.roomManager?.updateEnvironment?.(frameDelta);
     this.player.update();
     updateEnemies(this);
 

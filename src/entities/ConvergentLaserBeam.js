@@ -370,6 +370,18 @@ export default class ConvergentLaserBeam {
       for (const segment of segments) {
         drawSegment(this.graphics, segment, width, path.color, 0.86);
         if (!damageEnabled) continue;
+        this.scene.roomManager?.applyEnvironmentalLineReactions?.(
+          segment.start,
+          segment.end,
+          {
+            source: this,
+            weapon: this.weapon,
+            baseDamage: path.damage * powerMultiplier * segment.damageRetention,
+            type: DamageType.LASER,
+            hitX: segment.end.x,
+            hitY: segment.end.y,
+          },
+        );
 
         const obstacleInstance = segment.hit?.instance;
         if (obstacleInstance?.definition?.destructible) {
@@ -433,6 +445,7 @@ export default class ConvergentLaserBeam {
     for (const [gameObject, damage] of obstacleDamage) {
       this.scene.roomManager?.damageEnvironmentalObject?.(gameObject, {
         source: this,
+        weapon: this.weapon,
         target: gameObject,
         baseDamage: damage,
         type: DamageType.LASER,

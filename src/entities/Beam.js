@@ -118,6 +118,21 @@ export default class Beam {
     const endX = beamEnd.x;
     const endY = beamEnd.y;
 
+    if (damageEnabled) {
+      this.scene.roomManager?.applyEnvironmentalLineReactions?.(
+        { x: startX, y: startY },
+        { x: endX, y: endY },
+        {
+          source: this,
+          weapon: this.owner?.activeWeapon ?? null,
+          baseDamage: this.damage,
+          type: DamageType.LASER,
+          hitX: endX,
+          hitY: endY,
+        },
+      );
+    }
+
     // A continuous laser can damage destructible cover at the beam's first impact point.
     if (damageEnabled && beamEnd.blockingObject?.environmentalObject?.destructible) {
       const now = this.scene.time.now;
@@ -126,6 +141,7 @@ export default class Beam {
         this.lastEnvironmentDamageTimes.set(beamEnd.blockingObject, now);
         this.scene.roomManager?.damageEnvironmentalObject(beamEnd.blockingObject, {
           source: this,
+          weapon: this.owner?.activeWeapon ?? null,
           target: beamEnd.blockingObject,
           baseDamage: this.damage,
           type: DamageType.LASER,
