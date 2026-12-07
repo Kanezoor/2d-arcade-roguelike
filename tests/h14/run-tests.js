@@ -9,6 +9,7 @@ import "./status-effect-interactions.test.js";
 import "./enemy-counterplay.test.js";
 import "./poise-system.test.js";
 import "./poise-hud.test.js";
+import "./environmental-materials.test.js";
 import "./status-effect-modules.test.js";
 import "./developer-hotkeys.test.js";
 import "./laser-module-synergies.test.js";
@@ -19,4 +20,4 @@ import "./weapon-forging.test.js";
 import "./weapon-testing-lab.test.js";
 import "./weapon-traders.test.js";
 
-console.log("H.14.4.11 boss/elite Poise system and HUD, H.14.4.10 counterplay profiles, status-effect interactions, weapon modules, damage-matrix, hybrid-damage, dummy, live-DPS, hotkey and compatible weapon regression suite passed.");
+console.log("H.14.4.12 environmental material and structural damage architecture, H.14.4.11 boss/elite Poise system and HUD, H.14.4.10 counterplay profiles, status-effect interactions, weapon modules, damage-matrix, hybrid-damage, dummy, live-DPS, hotkey and compatible weapon regression suite passed.");

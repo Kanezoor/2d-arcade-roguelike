@@ -24,8 +24,8 @@ function normalizeDestructible(input, objectId) {
       throw new TypeError(`Environmental object "${objectId}" has an invalid damage multiplier.`);
     }
   }
-  const defaultDamageMultiplier = input.defaultDamageMultiplier ?? 0;
-  if (!Number.isFinite(defaultDamageMultiplier) || defaultDamageMultiplier < 0) {
+  const defaultDamageMultiplier = input.defaultDamageMultiplier ?? null;
+  if (defaultDamageMultiplier !== null && (!Number.isFinite(defaultDamageMultiplier) || defaultDamageMultiplier < 0)) {
     throw new TypeError(`Environmental object "${objectId}" defaultDamageMultiplier must be non-negative.`);
   }
   const stages = input.stages ?? [];
@@ -103,6 +103,55 @@ function normalizeDestructible(input, objectId) {
   };
 }
 
+function normalizeStructure(input, objectId, destructible, metadata) {
+  if (input == null && !destructible) return { layers: [], maxIntegrity: 0 };
+
+  const sourceLayers = input?.layers ?? (destructible ? [{
+    materialId: metadata?.material ?? "unknown",
+    maxIntegrity: destructible.maxHealth,
+  }] : []);
+  if (!Array.isArray(sourceLayers) || sourceLayers.length > 8 || (destructible && sourceLayers.length < 1)) {
+    throw new TypeError(`Environmental object "${objectId}" structure.layers must contain between 1 and 8 layers when destructible.`);
+  }
+  const layers = sourceLayers.map((layer, index) => {
+    if (!layer || typeof layer !== "object" || Array.isArray(layer)) {
+      throw new TypeError(`Environmental object "${objectId}" structure layer ${index} must be an object.`);
+    }
+    assertId(layer.materialId, `Environmental object "${objectId}" layer ${index} materialId`);
+    const maxIntegrity = layer.maxIntegrity ?? layer.integrity ?? (destructible ? null : 0);
+    if (destructible && (!Number.isFinite(maxIntegrity) || maxIntegrity <= 0)) {
+      throw new TypeError(`Environmental object "${objectId}" layer ${index} maxIntegrity must be positive.`);
+    }
+    if (!destructible && maxIntegrity !== 0 && (!Number.isFinite(maxIntegrity) || maxIntegrity < 0)) {
+      throw new TypeError(`Environmental object "${objectId}" non-destructible layer ${index} maxIntegrity must be non-negative.`);
+    }
+    const normalized = { materialId: layer.materialId.trim().toLowerCase(), maxIntegrity: destructible ? maxIntegrity : 0 };
+    if (layer.hardness !== undefined) {
+      if (!Number.isFinite(layer.hardness) || layer.hardness < 0) {
+        throw new TypeError(`Environmental object "${objectId}" layer ${index} hardness must be non-negative.`);
+      }
+      normalized.hardness = layer.hardness;
+    }
+    if (layer.damageMultipliers !== undefined) {
+      if (!layer.damageMultipliers || typeof layer.damageMultipliers !== "object" || Array.isArray(layer.damageMultipliers)) {
+        throw new TypeError(`Environmental object "${objectId}" layer ${index} damageMultipliers must be an object.`);
+      }
+      for (const [type, multiplier] of Object.entries(layer.damageMultipliers)) {
+        if (!type.trim() || !Number.isFinite(multiplier) || multiplier < 0) {
+          throw new TypeError(`Environmental object "${objectId}" layer ${index} has an invalid damage multiplier.`);
+        }
+      }
+      normalized.damageMultipliers = clone(layer.damageMultipliers);
+    }
+    return normalized;
+  });
+  const maxIntegrity = layers.reduce((sum, layer) => sum + layer.maxIntegrity, 0);
+  if (destructible && Math.abs(maxIntegrity - destructible.maxHealth) > 1e-6) {
+    throw new RangeError(`Environmental object "${objectId}" structure layer integrity (${maxIntegrity}) must equal destructible.maxHealth (${destructible.maxHealth}).`);
+  }
+  return { layers, maxIntegrity };
+}
+
 function assertId(value, label) {
   if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError(`${label} must be a non-empty string.`);
@@ -159,6 +208,10 @@ function normalizeDefinition(input) {
     }
   }
 
+  const destructible = normalizeDestructible(input.destructible, input.id);
+  const metadata = clone(input.metadata ?? {});
+  const structure = normalizeStructure(input.structure, input.id, destructible, metadata);
+
   return {
     id: input.id,
     name: String(input.name ?? input.id),
@@ -172,8 +225,9 @@ function normalizeDefinition(input) {
       blocksProjectiles: collision.blocksProjectiles ?? mode === "solid",
     },
     hazard,
-    destructible: normalizeDestructible(input.destructible, input.id),
-    metadata: clone(input.metadata ?? {}),
+    destructible,
+    structure,
+    metadata,
   };
 }
 
@@ -226,7 +280,6 @@ export function createDefaultEnvironmentalObjectRegistry() {
         collision: { mode: "solid", shape: "ellipse", blocksMovement: true, blocksProjectiles: true },
         destructible: {
           maxHealth: 18,
-          damageMultipliers: { kinetic: 1, laser: 0.25 },
           stages: [
             { healthRatioBelow: 0.66, visual: { fillColor: 0x626b77, strokeColor: 0x303741 } },
             { healthRatioBelow: 0.30, visual: { fillColor: 0x424852, strokeColor: 0x242a32, alpha: 0.92 } },
@@ -234,6 +287,7 @@ export function createDefaultEnvironmentalObjectRegistry() {
           destroyedVisual: { fillColor: 0x343a43, strokeColor: 0x232830, strokeWidth: 3, alpha: 0.62, shape: "ellipse" },
           debris: { count: 6, color: 0x777f8b, size: 7, durationMs: 380 },
         },
+        structure: { layers: [{ materialId: "stone", maxIntegrity: 18 }] },
         metadata: { material: "stone" },
       },
       {
@@ -245,7 +299,6 @@ export function createDefaultEnvironmentalObjectRegistry() {
         collision: { mode: "solid", shape: "rectangle", blocksMovement: true, blocksProjectiles: true },
         destructible: {
           maxHealth: 10,
-          damageMultipliers: { kinetic: 1, laser: 0.45 },
           stages: [
             { healthRatioBelow: 0.66, visual: { fillColor: 0x754c2d, strokeColor: 0x3f291a } },
             { healthRatioBelow: 0.30, visual: { fillColor: 0x50351f, strokeColor: 0x2b1c12, alpha: 0.92 } },
@@ -253,6 +306,7 @@ export function createDefaultEnvironmentalObjectRegistry() {
           destroyedVisual: { fillColor: 0x3a291c, strokeColor: 0x24190f, strokeWidth: 2, alpha: 0.58 },
           debris: { count: 7, color: 0xa8794b, size: 7, durationMs: 340 },
         },
+        structure: { layers: [{ materialId: "wood", maxIntegrity: 10 }] },
         metadata: { material: "wood" },
       },
       {
@@ -264,7 +318,6 @@ export function createDefaultEnvironmentalObjectRegistry() {
         collision: { mode: "solid", shape: "rectangle", blocksMovement: true, blocksProjectiles: true },
         destructible: {
           maxHealth: 26,
-          damageMultipliers: { kinetic: 0.8, laser: 0.2 },
           stages: [
             { healthRatioBelow: 0.66, visual: { fillColor: 0x515b68, strokeColor: 0x292f38 } },
             { healthRatioBelow: 0.30, visual: { fillColor: 0x3c444f, strokeColor: 0x20262e, alpha: 0.92 } },
@@ -272,7 +325,32 @@ export function createDefaultEnvironmentalObjectRegistry() {
           destroyedVisual: { fillColor: 0x303741, strokeColor: 0x20262e, strokeWidth: 2, alpha: 0.58 },
           debris: { count: 8, color: 0x626b78, size: 7, durationMs: 400 },
         },
+        structure: { layers: [{ materialId: "stone", maxIntegrity: 26 }] },
         metadata: { material: "stone" },
+      },
+      {
+        id: "reinforced_concrete_pillar",
+        name: "Reinforced Concrete Pillar",
+        category: "cover",
+        description: "A concrete shell around a steel reinforcement core.",
+        visual: { shape: "ellipse", fillColor: 0x777f8b, strokeColor: 0x343b45, strokeWidth: 7, depth: -1 },
+        collision: { mode: "solid", shape: "ellipse", blocksMovement: true, blocksProjectiles: true },
+        destructible: {
+          maxHealth: 24,
+          stages: [
+            { healthRatioBelow: 0.66, visual: { fillColor: 0x626b77, strokeColor: 0x303741 } },
+            { healthRatioBelow: 0.30, visual: { fillColor: 0x424852, strokeColor: 0x242a32, alpha: 0.92 } },
+          ],
+          destroyedVisual: { fillColor: 0x343a43, strokeColor: 0x232830, strokeWidth: 3, alpha: 0.62, shape: "ellipse" },
+          debris: { count: 6, color: 0x777f8b, size: 7, durationMs: 380 },
+        },
+        structure: {
+          layers: [
+            { materialId: "concrete", maxIntegrity: 18 },
+            { materialId: "steel", maxIntegrity: 6 },
+          ],
+        },
+        metadata: { material: "composite", tags: ["layered", "reinforced"] },
       },
       {
         id: "pit",
@@ -282,6 +360,7 @@ export function createDefaultEnvironmentalObjectRegistry() {
         visual: { shape: "ellipse", fillColor: 0x171923, strokeColor: 0x626775, strokeWidth: 6, alpha: 0.98, depth: -3 },
         collision: { mode: "sensor", shape: "circle", blocksMovement: false, blocksProjectiles: false },
         hazard: { kind: "contact", damage: 8, cooldownMs: 900, affects: ["player"] },
+        structure: { layers: [{ materialId: "void" }] },
         metadata: { material: "void" },
       },
       {
@@ -292,6 +371,7 @@ export function createDefaultEnvironmentalObjectRegistry() {
         visual: { shape: "rectangle", fillColor: 0xb84d4d, strokeColor: 0x512b30, strokeWidth: 5, alpha: 0.92, depth: -2 },
         collision: { mode: "sensor", shape: "rectangle", blocksMovement: false, blocksProjectiles: false },
         hazard: { kind: "contact", damage: 12, cooldownMs: 900, affects: ["player"] },
+        structure: { layers: [{ materialId: "metal" }] },
         metadata: { material: "metal" },
       },
     ],

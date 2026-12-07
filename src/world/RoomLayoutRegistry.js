@@ -570,7 +570,7 @@ export function createDefaultRoomLayoutRegistry() {
             weight: 1,
             placements: [
               { id: "pillar-nw", definitionId: "stone_pillar", x: 0.30, y: 0.29, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
-              { id: "pillar-ne", definitionId: "stone_pillar", x: 0.70, y: 0.29, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
+              { id: "pillar-ne", definitionId: "reinforced_concrete_pillar", x: 0.70, y: 0.29, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
               { id: "pillar-sw", definitionId: "stone_pillar", x: 0.30, y: 0.71, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
               { id: "pillar-se", definitionId: "stone_pillar", x: 0.70, y: 0.71, width: 0.07, height: 0.07, obstaclePools: ["mixed", "dangerous"] },
               { id: "barricade-west", definitionId: "wooden_barricade", x: 0.19, y: 0.50, width: 0.12, height: 0.035, rotation: 1.5708, obstaclePools: ["mixed", "dangerous"] },

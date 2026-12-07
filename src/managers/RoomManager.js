@@ -25,6 +25,7 @@ import RoomTransitionController from "../world/RoomTransitionController.js";
 import { getRoomCameraLayout } from "../world/RoomCameraLayout.js";
 import RoomEnvironmentRuntime from "../world/RoomEnvironmentRuntime.js";
 import { createDefaultEnvironmentalObjectRegistry } from "../world/EnvironmentalObjectRegistry.js";
+import { createDefaultMaterialProfileRegistry } from "../world/MaterialProfileRegistry.js";
 import { createDefaultRoomSpawnProfileRegistry } from "../world/RoomSpawnProfileRegistry.js";
 import { createDefaultEnemyEncounterPlanner } from "../world/EnemyEncounterPlanner.js";
 import { resolveRoomPlayerSpawnPosition } from "../world/RoomPlayerSpawnResolver.js";
@@ -123,6 +124,7 @@ export default class RoomManager {
     this.isEncounterActive = true;
     this.roomFloorGraphics = null;
     this.environmentObjectRegistry = createDefaultEnvironmentalObjectRegistry();
+    this.materialProfileRegistry = createDefaultMaterialProfileRegistry();
     this.roomEnvironment = null;
     this.roomSpawnProfileRegistry = createDefaultRoomSpawnProfileRegistry();
     this.enemyEncounterPlanner = createDefaultEnemyEncounterPlanner();
@@ -806,6 +808,7 @@ export default class RoomManager {
 
     this.roomEnvironment = new RoomEnvironmentRuntime(this.scene, room, {
       registry: this.environmentObjectRegistry,
+      materialRegistry: this.materialProfileRegistry,
       roomState,
     });
     return this.roomEnvironment;

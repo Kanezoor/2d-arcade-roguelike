@@ -142,12 +142,20 @@ export default class RoomState {
         !Number.isFinite(state.maxHealth) || state.maxHealth <= 0) {
       throw new TypeError("Environmental object state requires valid health and maxHealth values.");
     }
-    this.environmentObjectStates[placementId] = {
+    const snapshot = {
       definitionId: typeof state.definitionId === "string" ? state.definitionId : null,
       health: Math.min(state.health, state.maxHealth),
       maxHealth: state.maxHealth,
       destroyed: Boolean(state.destroyed || state.health <= 0),
     };
+    if (state.layerHealth !== undefined) {
+      if (!Array.isArray(state.layerHealth) || state.layerHealth.length > 8 ||
+          state.layerHealth.some(value => !Number.isFinite(value) || value < 0)) {
+        throw new TypeError("Environmental object layerHealth must be an array of up to 8 non-negative numbers.");
+      }
+      snapshot.layerHealth = [...state.layerHealth];
+    }
+    this.environmentObjectStates[placementId] = snapshot;
     return this.getEnvironmentalObjectState(placementId);
   }
 

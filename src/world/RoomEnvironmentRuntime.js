@@ -1,4 +1,6 @@
 import { createDefaultEnvironmentalObjectRegistry } from "./EnvironmentalObjectRegistry.js";
+import { createDefaultMaterialProfileRegistry } from "./MaterialProfileRegistry.js";
+import EnvironmentalDamageSystem from "./EnvironmentalDamageSystem.js";
 import { isPointInsideRoom } from "./RoomGeometry.js";
 import {
   getEnvironmentalObjectSupportRadius,
@@ -31,6 +33,7 @@ function visualForState(definition, health, maxHealth, destroyed) {
 export default class RoomEnvironmentRuntime {
   constructor(scene, room, {
     registry = createDefaultEnvironmentalObjectRegistry(),
+    materialRegistry = createDefaultMaterialProfileRegistry(),
     roomState = null,
     onWarning = message => console.warn(message),
   } = {}) {
@@ -43,6 +46,8 @@ export default class RoomEnvironmentRuntime {
     this.scene = scene;
     this.room = room;
     this.registry = registry;
+    this.materialRegistry = materialRegistry;
+    this.structuralDamageSystem = new EnvironmentalDamageSystem({ materialRegistry });
     this.roomState = roomState;
     this.onWarning = onWarning;
     this.objects = [];
@@ -58,13 +63,34 @@ export default class RoomEnvironmentRuntime {
     if (!definition.destructible) return null;
     const saved = this.roomState?.getEnvironmentalObjectState?.(placement.id);
     if (!saved || (saved.definitionId && saved.definitionId !== definition.id)) return null;
-    const maxHealth = Number.isFinite(saved.maxHealth) && saved.maxHealth > 0
-      ? saved.maxHealth
-      : definition.destructible.maxHealth;
-    const health = Number.isFinite(saved.health)
-      ? Math.max(0, Math.min(maxHealth, saved.health))
-      : maxHealth;
-    return { maxHealth, health, destroyed: Boolean(saved.destroyed || health <= 0) };
+    const layers = definition.structure?.layers ?? [];
+    const layerMaximums = layers.map(layer => layer.maxIntegrity);
+    let layerHealth;
+
+    if (Array.isArray(saved.layerHealth) && saved.layerHealth.length === layers.length &&
+        saved.layerHealth.every(value => Number.isFinite(value) && value >= 0)) {
+      layerHealth = saved.layerHealth.map((value, index) => Math.min(layerMaximums[index], value));
+    } else {
+      // H.14.4.11 and earlier room snapshots store only aggregate integrity.
+      // Migrate by filling the outside layer first, preserving the old total HP.
+      let remaining = Number.isFinite(saved.health)
+        ? Math.max(0, Math.min(definition.structure.maxIntegrity, saved.health))
+        : definition.structure.maxIntegrity;
+      layerHealth = layerMaximums.map(maximum => {
+        const value = Math.min(maximum, remaining);
+        remaining -= value;
+        return value;
+      });
+    }
+
+    const maxHealth = definition.structure.maxIntegrity;
+    const health = layerHealth.reduce((sum, value) => sum + value, 0);
+    return {
+      maxHealth,
+      health,
+      layerHealth,
+      destroyed: Boolean(saved.destroyed || health <= 0),
+    };
   }
 
   persistInstanceState(instance) {
@@ -73,8 +99,34 @@ export default class RoomEnvironmentRuntime {
       definitionId: instance.definition.id,
       health: instance.health,
       maxHealth: instance.maxHealth,
+      layerHealth: [...instance.layerHealth],
       destroyed: instance.isDestroyed,
     });
+  }
+
+  getExposedLayerIndex(instance) {
+    if (!instance) return -1;
+    if (!instance.definition.destructible) {
+      return instance.definition.structure?.layers?.length ? 0 : -1;
+    }
+    return instance.layerHealth?.findIndex(value => value > 1e-9) ?? -1;
+  }
+
+  getExposedMaterial(instance) {
+    const index = this.getExposedLayerIndex(instance);
+    if (index < 0) return null;
+    const layer = instance.definition.structure.layers[index];
+    return this.materialRegistry.get(layer.materialId);
+  }
+
+  updateExposedLayer(instance) {
+    const index = this.getExposedLayerIndex(instance);
+    const layer = index >= 0 ? instance.definition.structure.layers[index] : null;
+    instance.activeLayerIndex = index;
+    instance.runtimeData.activeLayerIndex = index;
+    instance.runtimeData.exposedMaterialId = layer?.materialId ?? null;
+    instance.runtimeData.exposedMaterial = layer ? this.materialRegistry.get(layer.materialId) : null;
+    return layer;
   }
 
   createPlacement(placement) {
@@ -95,8 +147,11 @@ export default class RoomEnvironmentRuntime {
 
     const saved = this.readSavedState(placement, definition);
     const destructible = definition.destructible;
-    const maxHealth = destructible ? (saved?.maxHealth ?? destructible.maxHealth) : null;
-    const health = destructible ? (saved?.health ?? maxHealth) : null;
+    const maxHealth = destructible ? definition.structure.maxIntegrity : null;
+    const layerHealth = destructible
+      ? (saved?.layerHealth ?? definition.structure.layers.map(layer => layer.maxIntegrity))
+      : [];
+    const health = destructible ? layerHealth.reduce((sum, value) => sum + value, 0) : null;
     const isDestroyed = Boolean(destructible && (saved?.destroyed || health <= 0));
     const visual = visualForState(definition, health, maxHealth, isDestroyed);
     const { x, y, width, height, rotation = 0 } = placement;
@@ -155,6 +210,11 @@ export default class RoomEnvironmentRuntime {
       destructible: Boolean(destructible),
       health,
       maxHealth,
+      layerHealth: [...layerHealth],
+      materialComposition: definition.structure.layers.map(layer => layer.materialId),
+      activeLayerIndex: -1,
+      exposedMaterialId: null,
+      exposedMaterial: null,
       isDestroyed,
       lastContactAt: new WeakMap(),
     };
@@ -168,8 +228,11 @@ export default class RoomEnvironmentRuntime {
       runtimeData,
       health,
       maxHealth,
+      layerHealth: [...layerHealth],
+      activeLayerIndex: -1,
       isDestroyed,
     };
+    this.updateExposedLayer(instance);
     this.objects.push(instance);
     this.byPlacementId.set(placement.id, instance);
     return instance;
@@ -382,9 +445,12 @@ export default class RoomEnvironmentRuntime {
   destroyInstance(instance) {
     if (instance.isDestroyed) return false;
     instance.health = 0;
+    instance.layerHealth = instance.layerHealth.map(() => 0);
     instance.isDestroyed = true;
     instance.runtimeData.health = 0;
+    instance.runtimeData.layerHealth = [...instance.layerHealth];
     instance.runtimeData.isDestroyed = true;
+    this.updateExposedLayer(instance);
     this.removeCollision(instance);
     this.updateVisual(instance, true);
     this.spawnDebris(instance);
@@ -402,18 +468,48 @@ export default class RoomEnvironmentRuntime {
       return { applied: false, destroyed: false, health: instance.health, damage: 0 };
     }
 
-    const config = instance.definition.destructible;
-    const damageType = typeof context.type === "string" ? context.type : "";
-    const multiplier = config.damageMultipliers[damageType] ?? config.defaultDamageMultiplier;
-    const damage = baseDamage * multiplier;
-    if (!Number.isFinite(damage) || damage <= 0) {
-      return { applied: false, destroyed: false, health: instance.health, damage: 0, multiplier };
+    const layerIndex = this.getExposedLayerIndex(instance);
+    if (layerIndex < 0) {
+      this.destroyInstance(instance);
+      return { applied: false, destroyed: true, health: 0, damage: 0 };
+    }
+    const layer = instance.definition.structure.layers[layerIndex];
+    const material = this.materialRegistry.get(layer.materialId);
+    if (!material) {
+      this.onWarning(`Environmental object "${instance.definition.id}" references unknown material "${layer.materialId}".`);
+      return { applied: false, destroyed: false, health: instance.health, damage: 0, reason: "unknown-material", materialId: layer.materialId };
+    }
+
+    const structuralResolution = this.structuralDamageSystem.calculate(
+      context,
+      material,
+      layer,
+      instance.definition.destructible,
+    );
+    if (!structuralResolution.applied) {
+      return {
+        applied: false,
+        destroyed: false,
+        health: instance.health,
+        maxHealth: instance.maxHealth,
+        damage: 0,
+        layerIndex,
+        materialId: material.id,
+        structuralResolution,
+        reason: structuralResolution.reason,
+      };
     }
 
     const previousHealth = instance.health;
-    instance.health = Math.max(0, previousHealth - damage);
+    const previousLayerHealth = instance.layerHealth[layerIndex];
+    const damage = Math.min(previousLayerHealth, structuralResolution.damage);
+    instance.layerHealth[layerIndex] = Math.max(0, previousLayerHealth - damage);
+    instance.health = instance.layerHealth.reduce((sum, value) => sum + value, 0);
     instance.runtimeData.health = instance.health;
-    const destroyed = instance.health <= 0;
+    instance.runtimeData.layerHealth = [...instance.layerHealth];
+    this.updateExposedLayer(instance);
+
+    const destroyed = instance.health <= 1e-9;
     if (destroyed) {
       this.destroyInstance(instance);
     } else {
@@ -421,13 +517,17 @@ export default class RoomEnvironmentRuntime {
       this.persistInstanceState(instance);
     }
     return {
-      applied: true,
+      applied: damage > 0,
       destroyed,
       damage,
       previousHealth,
       health: instance.health,
       maxHealth: instance.maxHealth,
-      multiplier,
+      layerIndex,
+      materialId: material.id,
+      layerHealth: [...instance.layerHealth],
+      exposedMaterialId: instance.runtimeData.exposedMaterialId,
+      structuralResolution,
     };
   }
 
