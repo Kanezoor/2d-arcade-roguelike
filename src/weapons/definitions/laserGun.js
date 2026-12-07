@@ -7,6 +7,7 @@ const laserGun = {
 
   stats: {
     damage: 1,
+    poiseDamage: 0.35,
     fireRate: 0,
     range: 5000,
     accuracy: 1,

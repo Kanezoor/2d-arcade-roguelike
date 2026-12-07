@@ -185,3 +185,19 @@ minions default to standard unless explicitly configured otherwise.
 Reusable Crystalline and Shock Resistant profiles are registered for future
 archetypes but are not assigned to current spawns. Boss rooms can optionally
 select a counterplay profile; existing boss rooms remain neutral by default.
+
+## Poise and Stagger (H.14.4.11)
+
+Bosses and selected elite enemies may use a separate Poise resource. Poise is
+not health or armor: direct weapon impacts can reduce it independently from HP
+defense resolution. At zero, the target interrupts its current committed
+attack and enters a timed break. Afterward it returns with partial Poise,
+regenerates after a delay, and temporarily resists immediate repeat breaks.
+
+Ordinary enemies remain outside this system by default. Current default
+opt-ins are bosses, Brutes, Guardians and Chargers. Bosses display a distinct
+Poise bar under HP; opted-in elites display a compact world-space bar.
+Damage-over-time and secondary status-effect packets do not consume Poise.
+Weapon-specific Poise impact scales with actual hit strength, so charged
+attacks, multi-pellet hits and weapon damage upgrades can produce stronger
+stagger pressure.

@@ -7,6 +7,7 @@ const chargedLaserCannon = {
   supportsManualEnergyCell: true,
   stats: {
     damageMin: 4,
+    poiseDamage: 5.5,
     damageMax: 18,
     range: 1800,
     maxChargeMs: 1400,

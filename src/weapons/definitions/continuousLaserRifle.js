@@ -7,6 +7,7 @@ const continuousLaserRifle = {
   supportsManualEnergyCell: true,
   stats: {
     damagePerTick: 1.5,
+    poiseDamage: 0.5,
     damageIntervalMs: 180,
     range: 1800,
     magazineSize: 100,

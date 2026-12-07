@@ -25,6 +25,7 @@ const convergentLaserCannon = {
     assemblyRayDamage: 0.65,
     innerFocusedDamage: 1.65,
     focusedDamagePerTick: 4.8,
+    poiseDamage: 5.0,
     ammoPowerBonus: 0.9,
     ammoWidthScaling: 0.65,
 

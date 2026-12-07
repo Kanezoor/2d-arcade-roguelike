@@ -604,6 +604,32 @@ export default class Weapon {
     this.trackedAimAngle = null;
   }
 
+  /**
+   * Resolve the independent Poise impact of one attack. The per-blueprint Poise
+   * coefficient scales with the actual hit strength, so charging, damage rolls
+   * and projectile modifiers can matter without equating Poise with HP damage.
+   */
+  getPoiseDamageForHit(baseDamage = 0) {
+    const poiseDamage = Number.isFinite(this.stats?.poiseDamage)
+      ? Math.max(0, this.stats.poiseDamage)
+      : 0;
+    if (poiseDamage <= 0) return 0;
+
+    const referenceStats = this.baseStats ?? this.stats ?? {};
+    const referenceDamage = [
+      referenceStats.damage,
+      referenceStats.damagePerTick,
+      referenceStats.damageMin,
+      referenceStats.focusedDamagePerTick,
+      referenceStats.assemblyRayDamage,
+    ].find(value => Number.isFinite(value) && value > 0) ?? 1;
+    const hitStrength = Number.isFinite(baseDamage) ? Math.max(0, baseDamage) : referenceDamage;
+    const modifiers = { poiseDamage };
+    this.applyModuleStatModifiers?.("modifyPoiseDamageStats", modifiers);
+    const resolved = Math.max(0, Number.isFinite(modifiers.poiseDamage) ? modifiers.poiseDamage : poiseDamage);
+    return resolved * (hitStrength / referenceDamage);
+  }
+
   /** General laser modules may increase beam width independently of damage. */
   getEffectiveLaserBeamWidthMultiplier() {
     const familyStats = this.getEffectiveLaserFamilyStats();

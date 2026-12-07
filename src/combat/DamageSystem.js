@@ -230,6 +230,19 @@ export default class DamageSystem {
     };
   }
 
+  static applyPoiseImpact(context, target) {
+    context.appliedPoiseDamage = 0;
+    context.poiseResult = null;
+    const isStatusEffectDamage = Array.isArray(context.tags) && context.tags.includes("status-effect");
+    if (context.isDamageOverTime || isStatusEffectDamage || context.poiseDamage <= 0 ||
+        typeof target.applyPoiseDamage !== "function" || target.isDead || target.sprite?.active === false) {
+      return 0;
+    }
+    context.poiseResult = target.applyPoiseDamage(context.poiseDamage, context);
+    context.appliedPoiseDamage = Math.max(0, finite(context.poiseResult?.appliedDamage));
+    return context.appliedPoiseDamage;
+  }
+
   static apply(context) {
     if (!context?.target || typeof context.target.takeDamage !== "function") return false;
 
@@ -240,9 +253,20 @@ export default class DamageSystem {
     context.damageResolution = resolution;
     context.finalDamage = resolution.finalDamage;
     context.appliedDamage = 0;
+    context.appliedPoiseDamage = 0;
+    context.poiseResult = null;
 
+    // Poise is an independent impact channel. A direct weapon hit can stagger
+    // an opted-in target even when its HP damage is completely absorbed by
+    // armor/resistance or negated by a damage-type immunity. DoT ticks remain
+    // excluded so status effects cannot repeatedly trigger Poise breaks.
     if (resolution.finalDamage <= 0) {
-      target.lastDamageResolution = resolution;
+      this.applyPoiseImpact(context, target);
+      target.lastDamageResolution = {
+        ...resolution,
+        appliedDamage: 0,
+        appliedPoiseDamage: context.appliedPoiseDamage,
+      };
       return false;
     }
 
@@ -256,7 +280,13 @@ export default class DamageSystem {
       : 0;
     const appliedDamage = beforeHealth !== null ? healthDelta : reportedDamage;
     context.appliedDamage = appliedDamage;
-    target.lastDamageResolution = { ...resolution, appliedDamage };
+    // The target must still have accepted the direct hit. Poise is deliberately
+    // independent of the HP damage amount, but stale/destroyed targets and
+    // lethal hits do not receive a posthumous stagger.
+    if (targetResult !== false && !target.isDead) {
+      this.applyPoiseImpact(context, target);
+    }
+    target.lastDamageResolution = { ...resolution, appliedDamage, appliedPoiseDamage: context.appliedPoiseDamage };
 
     const scene = weapon?.scene ?? target.scene ?? context.source?.scene ?? null;
     if (weapon && appliedDamage > 0 && this.isWeaponDamageTarget(target)) {

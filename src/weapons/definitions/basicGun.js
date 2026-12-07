@@ -6,6 +6,7 @@ const basicGun = {
 
   stats: {
     damage: 1,
+    poiseDamage: 1.25,
     fireRate: 300,
     projectileSpeed: 5,
     range: 500,

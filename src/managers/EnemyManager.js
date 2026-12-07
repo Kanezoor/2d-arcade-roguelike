@@ -125,6 +125,17 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     config = {
       health: 11,
       speed: 2.0,
+      hasPoise: true,
+      poiseConfig: {
+        maxPoise: 6.5,
+        recoveryDelayMs: 1800,
+        recoveryPerSecond: 15,
+        breakDurationMs: 650,
+        postBreakRecoveryRatio: 0.35,
+        postBreakRecoveryDelayMs: 700,
+        antiStunlockDurationMs: 1500,
+        antiStunlockDamageMultiplier: 0.42,
+      },
       damage: 8,
       score: 38,
       color: 0x3e9bc9,
@@ -233,6 +244,17 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     config = {
       health: 15,
       speed: 2.5,
+      hasPoise: true,
+      poiseConfig: {
+        maxPoise: 12,
+        recoveryDelayMs: 1900,
+        recoveryPerSecond: 12,
+        breakDurationMs: 750,
+        postBreakRecoveryRatio: 0.4,
+        postBreakRecoveryDelayMs: 850,
+        antiStunlockDurationMs: 1800,
+        antiStunlockDamageMultiplier: 0.4,
+      },
       damage: 10,
       score: 30,
       color: 0xff8800,
@@ -257,6 +279,17 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     config = {
       health:6,
       speed:1.5,
+      hasPoise: true,
+      poiseConfig: {
+        maxPoise: 4.5,
+        recoveryDelayMs: 1800,
+        recoveryPerSecond: 13,
+        breakDurationMs: 600,
+        postBreakRecoveryRatio: 0.35,
+        postBreakRecoveryDelayMs: 650,
+        antiStunlockDurationMs: 1400,
+        antiStunlockDamageMultiplier: 0.42,
+      },
       damage:20,
       score:30,
       color:0x800080,
@@ -293,6 +326,10 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
       knockbackResistance: 0.28,
     };
     sprite.setTint?.(0xb58ac6);
+  }
+  if (typeof spawnOptions.hasPoise === "boolean") config.hasPoise = spawnOptions.hasPoise;
+  if (spawnOptions.poiseConfig && typeof spawnOptions.poiseConfig === "object") {
+    config.poiseConfig = { ...(config.poiseConfig ?? {}), ...structuredClone(spawnOptions.poiseConfig) };
   }
   config.id = spawnOptions.id ?? null;
   config.spawnPointId = spawnOptions.spawnPointId ?? null;
@@ -374,6 +411,13 @@ export function updateEnemies(scene) {
 
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;
+    enemy.updatePoise?.(scene.game?.loop?.delta ?? 0);
+    if (enemy.isPoiseBroken) {
+      sprite.setVelocity(0, 0);
+      enemy.kbX = 0;
+      enemy.kbY = 0;
+      return;
+    }
     if (scene.statusEffectSystem?.isStunned?.(enemy)) {
       sprite.setVelocity(0, 0);
       enemy.kbX = 0;

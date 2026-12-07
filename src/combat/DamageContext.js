@@ -61,6 +61,7 @@ export default class DamageContext {
     hitX = null,
     hitY = null,
     knockBackStrength = 0,
+    poiseDamage = null,
     hitReactionDistance = 0,
     hitPushDuration = 0,
     hitStunDuration = 0,
@@ -96,6 +97,11 @@ export default class DamageContext {
     this.hitX = hitX;
     this.hitY = hitY;
     this.knockbackStrength = Number.isFinite(knockBackStrength) ? Math.max(0, knockBackStrength) : 0;
+    this.isDamageOverTime = Boolean(isDamageOverTime);
+    const resolvedPoiseDamage = Number.isFinite(poiseDamage)
+      ? poiseDamage
+      : (this.isDamageOverTime ? 0 : (this.weapon?.getPoiseDamageForHit?.(this.baseDamage) ?? this.weapon?.stats?.poiseDamage ?? 0));
+    this.poiseDamage = Math.max(0, Number.isFinite(resolvedPoiseDamage) ? resolvedPoiseDamage : 0);
     this.hitReactionDistance = Number.isFinite(hitReactionDistance) ? Math.max(0, hitReactionDistance) : 0;
     this.hitStunDuration = Number.isFinite(hitStunDuration) ? Math.max(0, hitStunDuration) : 0;
     this.hitPushDuration = Number.isFinite(hitPushDuration) ? Math.max(0, hitPushDuration) : 0;
@@ -104,7 +110,6 @@ export default class DamageContext {
     this.bypassDefense = Boolean(bypassDefense);
     this.bypassArmor = Boolean(bypassArmor);
     this.bypassResistance = Boolean(bypassResistance);
-    this.isDamageOverTime = Boolean(isDamageOverTime);
     this.statusEffectId = typeof statusEffectId === "string" ? statusEffectId : null;
     this.statusEffectPayload = statusEffectPayload && typeof statusEffectPayload === "object"
       ? structuredClone(statusEffectPayload)

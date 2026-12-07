@@ -6,6 +6,7 @@ const shotgun = {
 
   stats: {
     damage: 1,
+    poiseDamage: 1.0, // per pellet; a centered hit can combine several pellets
     fireRate: 300,
     projectileSpeed: 7,
     range: 500,

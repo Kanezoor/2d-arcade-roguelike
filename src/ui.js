@@ -24,6 +24,9 @@ export function layoutUI(hudScene) {
   hudScene.weaponAmmoText.setPosition(textX, panelY + 50);
   hudScene.weaponReloadText.setPosition(textX, panelY + 72);
   hudScene.scoreText.setPosition(20, 20);
+  const centerX = width / 2;
+  hudScene.bossTitleText?.setPosition(centerX, 8);
+  hudScene.bossPoiseText?.setPosition(centerX, 39);
 }
 
 export function drawUI(gameScene, hudScene) {
@@ -87,6 +90,44 @@ export function drawUI(gameScene, hudScene) {
   graphics.lineStyle(2, 0xffa500, 1);
   graphics.strokeRect(barX, barY, barWidth, barHeight);
 
+  // Boss bars are screen-space and intentionally separate from the player's
+  // own HP bar. Poise is a distinct resource rendered directly beneath HP.
+  const boss = gameScene.roomManager?.boss ?? null;
+  const bossVisible = Boolean(boss && !boss.isDead && boss.sprite?.active !== false);
+  hudScene.bossTitleText?.setVisible?.(bossVisible);
+  hudScene.bossPoiseText?.setVisible?.(bossVisible && boss.hasPoise === true);
+  if (bossVisible) {
+    const bossBarWidth = Math.min(420, Math.max(180, hudScene.scale.width * 0.42));
+    const bossBarX = (hudScene.scale.width - bossBarWidth) / 2;
+    const bossHealthY = 20;
+    const bossHealthHeight = 12;
+    const bossHealthRatio = Phaser.Math.Clamp(boss.health / Math.max(1, boss.maxHealth), 0, 1);
+    hudScene.bossTitleText?.setText?.("BOSS");
+
+    graphics.fillStyle(0x252525, 0.82);
+    graphics.fillRect(bossBarX, bossHealthY, bossBarWidth, bossHealthHeight);
+    graphics.fillStyle(0xc73535, 1);
+    graphics.fillRect(bossBarX, bossHealthY, bossBarWidth * bossHealthRatio, bossHealthHeight);
+    graphics.lineStyle(1.5, 0xffffff, 0.9);
+    graphics.strokeRect(bossBarX, bossHealthY, bossBarWidth, bossHealthHeight);
+
+    if (boss.hasPoise === true && boss.maxPoise > 0) {
+      const poiseWidth = bossBarWidth * 0.72;
+      const poiseX = (hudScene.scale.width - poiseWidth) / 2;
+      const poiseY = 48;
+      const poiseHeight = 5;
+      const poiseRatio = boss.isPoiseBroken
+        ? 0
+        : Phaser.Math.Clamp(boss.poise / Math.max(1, boss.maxPoise), 0, 1);
+      graphics.fillStyle(0x252525, 0.82);
+      graphics.fillRect(poiseX, poiseY, poiseWidth, poiseHeight);
+      graphics.fillStyle(boss.isPoiseBroken ? 0xff754f : 0x31c6d5, 1);
+      graphics.fillRect(poiseX, poiseY, poiseWidth * poiseRatio, poiseHeight);
+      graphics.lineStyle(1, 0xd8f7fa, 0.85);
+      graphics.strokeRect(poiseX, poiseY, poiseWidth, poiseHeight);
+    }
+  }
+
   if (hudScene.scoreText) {
     hudScene.scoreText.setText(`Score: ${gameScene.score ?? 0}`);
   }
@@ -104,6 +145,23 @@ export function drawUI(gameScene, hudScene) {
       enemyGraphics.fillRect(enemy.x - enemyWidth / 2, enemyY, enemyWidth, 4);
       enemyGraphics.fillStyle(0x00ff00, 1);
       enemyGraphics.fillRect(enemy.x - enemyWidth / 2, enemyY, enemyWidth * percent, 4);
+    });
+    gameScene.enemies?.getChildren().forEach(enemySprite => {
+      const enemy = enemySprite?.enemy;
+      if (!enemySprite?.active || !enemy || enemy.isDead || enemy.hasPoise !== true || enemy.maxPoise <= 0) return;
+      const healthBarVisible = enemy.health < enemy.maxHealth;
+      const barY = enemySprite.y - enemySprite.height / 2 - 8 + (healthBarVisible ? 5 : 0);
+      const barWidth = Math.max(14, enemySprite.width * 0.78);
+      const barX = enemySprite.x - barWidth / 2;
+      const ratio = enemy.isPoiseBroken
+        ? 0
+        : Phaser.Math.Clamp(enemy.poise / Math.max(1, enemy.maxPoise), 0, 1);
+      enemyGraphics.fillStyle(0x202a32, 0.9);
+      enemyGraphics.fillRect(barX, barY, barWidth, 3);
+      enemyGraphics.fillStyle(enemy.isPoiseBroken ? 0xff754f : 0x31c6d5, 1);
+      enemyGraphics.fillRect(barX, barY, barWidth * ratio, 3);
+      enemyGraphics.lineStyle(0.75, 0xd8f7fa, 0.75);
+      enemyGraphics.strokeRect(barX, barY, barWidth, 3);
     });
   }
 }
@@ -139,6 +197,24 @@ export function createUI(hudScene) {
     color: "#555555",
     align: "right",
   }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(100);
+
+  hudScene.bossTitleText = hudScene.add.text(0, 0, "BOSS", {
+    fontFamily: "sans-serif",
+    fontSize: "13px",
+    color: "#ffffff",
+    align: "center",
+    stroke: "#202020",
+    strokeThickness: 3,
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(100).setVisible(false);
+
+  hudScene.bossPoiseText = hudScene.add.text(0, 0, "POISE", {
+    fontFamily: "sans-serif",
+    fontSize: "9px",
+    color: "#b8eef2",
+    align: "center",
+    stroke: "#202020",
+    strokeThickness: 2,
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(100).setVisible(false);
 
   layoutUI(hudScene);
 }

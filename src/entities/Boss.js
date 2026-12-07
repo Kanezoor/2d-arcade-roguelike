@@ -1,5 +1,6 @@
 import Projectile from "./Projectile.js";
 import { enemyCounterplayProfileRegistry } from "../combat/EnemyCounterplayProfileRegistry.js";
+import PoiseComponent from "../combat/PoiseComponent.js";
 export default class Boss {
 
   constructor(sprite, scene, config = {}) {
@@ -31,6 +32,23 @@ export default class Boss {
     this.statusStunnedUntil = 0;
 
     this.phase = 1;
+    const poiseConfig = config.poiseConfig && typeof config.poiseConfig === "object"
+      ? config.poiseConfig
+      : {};
+    this.poiseState = new PoiseComponent(this, {
+      maxPoise: 80,
+      recoveryDelayMs: 2200,
+      recoveryPerSecond: 14,
+      breakDurationMs: 850,
+      postBreakRecoveryRatio: 0.38,
+      postBreakRecoveryDelayMs: 1100,
+      antiStunlockDurationMs: 2200,
+      antiStunlockDamageMultiplier: 0.35,
+      phaseDamageMultipliers: { 1: 1, 2: 0.75 },
+      ...poiseConfig,
+      enabled: config.hasPoise !== false && poiseConfig.enabled !== false,
+    });
+    this.hasPoise = this.poiseState.enabled;
 
     this.isDead = false;
 
@@ -42,6 +60,45 @@ export default class Boss {
     
   }
 
+  get maxPoise() {
+    return this.hasPoise ? (this.poiseState?.maxPoise ?? 0) : 0;
+  }
+
+  get poise() {
+    return this.hasPoise ? (this.poiseState?.current ?? 0) : 0;
+  }
+
+  get isPoiseBroken() {
+    return Boolean(this.poiseState?.isBroken);
+  }
+
+  applyPoiseDamage(amount, context = null) {
+    return this.poiseState?.applyDamage(amount, this.scene?.time?.now ?? 0, context) ?? {
+      enabled: false, appliedDamage: 0, broken: false, ignored: "disabled",
+    };
+  }
+
+  updatePoise(delta) {
+    this.poiseState?.update(delta);
+  }
+
+  onPoiseBreak() {
+    this.attackState = "staggered";
+    this.attackTimer = 0;
+    this.burstShotsRemaining = 0;
+    this.burstTimer = 0;
+    this.sprite?.setVelocity?.(0, 0);
+    this.sprite?.setTint?.(0xffc15a);
+  }
+
+  onPoiseRecovered() {
+    this.sprite?.clearTint?.();
+    // A broken attack does not resume halfway through its wind-up/burst. The
+    // boss must complete a fresh cooldown before beginning another attack.
+    this.attackState = "cooldown";
+    this.attackTimer = 0;
+  }
+
   canReceiveStatusEffect(statusEffectId) {
     if (this.isDead || this.statusEffectConfig?.enabled === false) return false;
     const accepted = this.statusEffectConfig?.acceptedIds;
@@ -50,6 +107,11 @@ export default class Boss {
 
   update(delta) {
     if (this.isDead) return;
+    this.updatePoise(delta);
+    if (this.isPoiseBroken) {
+      this.sprite?.setVelocity?.(0, 0);
+      return;
+    }
     if (this.scene?.statusEffectSystem?.isStunned?.(this)) {
       this.sprite?.setVelocity?.(0, 0);
       return;

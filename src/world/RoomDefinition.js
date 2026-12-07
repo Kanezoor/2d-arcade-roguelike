@@ -62,6 +62,7 @@ export default class RoomDefinition {
     isStartRoom = false,
     isBossRoom = false,
     bossCounterplayProfileId = null,
+    bossPoiseConfig = null,
     initiallyLocked = false,
     ports = [],
     outlinePoints = null,
@@ -158,6 +159,9 @@ export default class RoomDefinition {
     this.isBossRoom = Boolean(isBossRoom || type === "boss");
     this.bossCounterplayProfileId = typeof bossCounterplayProfileId === "string" && bossCounterplayProfileId.trim()
       ? bossCounterplayProfileId.trim().toLowerCase()
+      : null;
+    this.bossPoiseConfig = bossPoiseConfig && typeof bossPoiseConfig === "object" && !Array.isArray(bossPoiseConfig)
+      ? cloneSerializable(bossPoiseConfig)
       : null;
     this.initiallyLocked = Boolean(initiallyLocked);
 
@@ -450,6 +454,7 @@ export default class RoomDefinition {
       isStartRoom: this.isStartRoom,
       isBossRoom: this.isBossRoom,
       bossCounterplayProfileId: this.bossCounterplayProfileId,
+      bossPoiseConfig: cloneSerializable(this.bossPoiseConfig),
       initiallyLocked: this.initiallyLocked,
       outlinePoints: this.outlinePoints?.map(point => ({ ...point })) ?? null,
       roomLayout: cloneSerializable(this.roomLayout),

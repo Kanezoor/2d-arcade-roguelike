@@ -357,6 +357,10 @@ export default class RoomManager {
         summoned: Boolean(entry.summoned),
         summonedBy: entry.summonedBy ?? null,
         summonWave: entry.summonWave ?? null,
+        hasPoise: typeof entry.hasPoise === "boolean" ? entry.hasPoise : undefined,
+        poiseConfig: entry.poiseConfig && typeof entry.poiseConfig === "object"
+          ? entry.poiseConfig
+          : undefined,
       });
       if (enemy) spawned.push(enemy);
     }
@@ -923,6 +927,7 @@ export default class RoomManager {
 
     this.boss = new Boss(bossSprite, this.scene, {
       counterplayProfileId: room.bossCounterplayProfileId ?? "standard",
+      poiseConfig: room.bossPoiseConfig ?? null,
     });
   }
 

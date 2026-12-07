@@ -252,9 +252,27 @@ export default class WeaponVariantResolver {
   }
 
   static migrateSnapshot(snapshot, baseStats, weaponId) {
-    if (!snapshot || snapshot.schemaVersion >= 4 || snapshot.schemaVersion === 1) {
+    if (!snapshot || snapshot.schemaVersion === 1) {
       return clone(snapshot);
     }
+    // H.14.4.11 introduced Poise coefficients as additive blueprint metadata,
+    // not as a randomly rolled combat stat. Preserve all existing schema-4
+    // rolls and affixes while supplying the new default to older saved laser
+    // weapon instances that predate the field.
+    if (snapshot.schemaVersion === 4) {
+      const migrated = clone(snapshot);
+      if (Number.isFinite(baseStats?.poiseDamage)) {
+        if (!Number.isFinite(migrated.generatedStats?.poiseDamage)) {
+          migrated.generatedStats ??= {};
+          migrated.generatedStats.poiseDamage = baseStats.poiseDamage;
+        }
+        if (migrated.rolledStatsBeforeAffix && !Number.isFinite(migrated.rolledStatsBeforeAffix.poiseDamage)) {
+          migrated.rolledStatsBeforeAffix.poiseDamage = baseStats.poiseDamage;
+        }
+      }
+      return migrated;
+    }
+    if (snapshot.schemaVersion > 4) return clone(snapshot);
     const migrated = clone(snapshot);
     migrated.statRollMultipliers ??= {};
     for (const field of Object.keys(LASER_STAT_ROLL_RANGES[weaponId])) {

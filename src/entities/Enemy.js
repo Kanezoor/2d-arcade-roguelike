@@ -1,6 +1,7 @@
 import Projectile from "./Projectile.js";
 import { createParticles } from "../particles.js";
 import { enemyCounterplayProfileRegistry } from "../combat/EnemyCounterplayProfileRegistry.js";
+import PoiseComponent from "../combat/PoiseComponent.js";
 
 
 export default class Enemy {
@@ -41,6 +42,11 @@ export default class Enemy {
     this.statusEffectResistances = { ...this.statusEffectConfig.resistances };
     this.activeStatusEffects = new Map();
     this.statusStunnedUntil = 0;
+    this.poiseState = new PoiseComponent(this, {
+      ...(config.poiseConfig && typeof config.poiseConfig === "object" ? config.poiseConfig : {}),
+      enabled: config.hasPoise === true && config.poiseConfig?.enabled !== false,
+    });
+    this.hasPoise = this.poiseState.enabled;
     this.hitReactionDistance = config.hitReactionDistance ?? 0;
     this.chargeHitPushDuration = config.chargeHitPushDuration ?? 0;
     this.chargeHitReactionDistance = config.chargeHitReactionDistance ?? 0;
@@ -371,6 +377,56 @@ export default class Enemy {
       Math.sin(this.chargeAngle) * this.chargeSpeed
     );
 
+  }
+
+  get maxPoise() {
+    return this.hasPoise ? (this.poiseState?.maxPoise ?? 0) : 0;
+  }
+
+  get poise() {
+    return this.hasPoise ? (this.poiseState?.current ?? 0) : 0;
+  }
+
+  get isPoiseBroken() {
+    return Boolean(this.poiseState?.isBroken);
+  }
+
+  applyPoiseDamage(amount, context = null) {
+    return this.poiseState?.applyDamage(amount, this.scene?.time?.now ?? 0, context) ?? {
+      enabled: false, appliedDamage: 0, broken: false, ignored: "disabled",
+    };
+  }
+
+  updatePoise(delta) {
+    this.poiseState?.update(delta);
+  }
+
+  onPoiseBreak() {
+    const now = this.scene?.time?.now ?? 0;
+    this.kbX = 0;
+    this.kbY = 0;
+
+    // A Poise break cancels committed enemy attacks rather than letting an
+    // interrupted wind-up or burst continue after the stagger ends.
+    if (this.behavior === "charger" && ["telegraph", "charge", "chargeRecovery"].includes(this.state)) {
+      this.state = "chase";
+      this.chargeTimer = 0;
+      this.lastCharge = now;
+      this.hasHitPlayerThisCharge = false;
+      this.isVulnerable = false;
+    } else if (this.state === "burst") {
+      this.state = "kite";
+      this.burstShotsRemaining = 0;
+      this.burstTimer = 0;
+      this.lastBurst = now;
+    }
+
+    this.sprite?.setVelocity?.(0, 0);
+    this.sprite?.setTint?.(0xffc15a);
+  }
+
+  onPoiseRecovered() {
+    this.sprite?.clearTint?.();
   }
 
   canReceiveStatusEffect(statusEffectId) {
