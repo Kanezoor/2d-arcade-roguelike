@@ -132,11 +132,16 @@ export default class RoomEnvironmentRuntime {
         intensity: Math.max(1, Math.min(3, Math.floor(finite(saved.corrosion.intensity, 1)))),
       };
     }
-    if (saved.shock && Number.isFinite(saved.shock.remainingMs) && Number.isFinite(saved.shock.cooldownRemainingMs) &&
-        Math.max(saved.shock.remainingMs, saved.shock.cooldownRemainingMs) > 0) {
+    const savedShockCooldownMs = finite(saved.shock?.chainCooldownRemainingMs, finite(saved.shock?.cooldownRemainingMs));
+    if (saved.shock && Number.isFinite(saved.shock.remainingMs) &&
+        (Number.isFinite(saved.shock.chainCooldownRemainingMs) || Number.isFinite(saved.shock.cooldownRemainingMs)) &&
+        Math.max(saved.shock.remainingMs, savedShockCooldownMs) > 0) {
       effects.shock = {
         expiresAt: this.clockNow + Math.max(0, saved.shock.remainingMs),
-        cooldownUntil: this.clockNow + Math.max(0, saved.shock.cooldownRemainingMs),
+        chainCooldownUntil: this.clockNow + Math.max(0, savedShockCooldownMs),
+        chargePower: Math.max(0, finite(saved.shock.chargePower)),
+        chargedAt: this.clockNow,
+        lastChargeAt: this.clockNow,
       };
     }
     return effects;
@@ -166,10 +171,11 @@ export default class RoomEnvironmentRuntime {
         intensity: source.corrosion.intensity,
       };
     }
-    if (source.shock && source.shock.cooldownUntil > now) {
+    if (source.shock && Math.max(source.shock.expiresAt ?? 0, source.shock.chainCooldownUntil ?? source.shock.cooldownUntil ?? 0) > now) {
       effects.shock = {
         remainingMs: Math.max(0, source.shock.expiresAt - now),
-        cooldownRemainingMs: source.shock.cooldownUntil - now,
+        chainCooldownRemainingMs: Math.max(0, (source.shock.chainCooldownUntil ?? source.shock.cooldownUntil ?? 0) - now),
+        chargePower: this.reactionSystem?.getCurrentChargePower?.(instance, now) ?? Math.max(0, finite(source.shock.chargePower)),
       };
     }
     this.roomState.setEnvironmentalObjectEffects(instance.placement.id, effects);
@@ -190,6 +196,11 @@ export default class RoomEnvironmentRuntime {
     const showIntegrity = Boolean(instance.definition.destructible && (active.length || recentDamage.length));
     const lines = [];
     if (active.length) lines.push(active.join("  "));
+    if (effects.shock?.expiresAt > now && instance.definition.reactions?.electrifiedHazard) {
+      const chargePower = this.reactionSystem?.getCurrentChargePower?.(instance, now) ?? 0;
+      const pulseDamage = this.reactionSystem?.getHazardDamage?.(instance) ?? instance.definition.reactions.electrifiedHazard.damage;
+      lines.push(`CHARGE ${chargePower.toFixed(1)}  CONTACT ${pulseDamage.toFixed(1)}`);
+    }
     if (showIntegrity) {
       lines.push(`HP ${Math.max(0, instance.health).toFixed(1)} / ${instance.maxHealth.toFixed(1)}`);
     }
@@ -275,7 +286,9 @@ export default class RoomEnvironmentRuntime {
     if (electrified && electricHazard) {
       instance.runtimeData.hazard = {
         kind: "electrical",
-        damage: electricHazard.damage,
+        damage: this.reactionSystem?.getHazardDamage?.(instance, electricHazard) ?? electricHazard.damage,
+        baseDamage: electricHazard.damage,
+        chargePower: this.reactionSystem?.getCurrentChargePower?.(instance) ?? 0,
         cooldownMs: electricHazard.cooldownMs,
         affects: [...electricHazard.affects],
         damageType: electricHazard.damageType ?? "electric",
@@ -299,6 +312,13 @@ export default class RoomEnvironmentRuntime {
         this.updateReactionMarker(instance);
       }
     }
+  }
+
+  applyEnvironmentalPower(target, descriptor = {}) {
+    return this.reactionSystem?.applyEnvironmentalPower?.(target, descriptor) ?? {
+      applied: false,
+      reason: "environmental-reaction-system-unavailable",
+    };
   }
 
   canReactToImpact(target, context = {}) {

@@ -42,6 +42,9 @@ function resolveEnvironmentalAttackContext(damageContext = {}, gameObject = null
     source,
     weapon,
     statusEffects: Array.isArray(statusEffects) ? statusEffects : (statusEffects ? [statusEffects] : []),
+    damageComponents: damageContext.damageComponents ?? weapon?.getDamageComponentsForHit?.(
+      Number.isFinite(damageContext.baseDamage) ? damageContext.baseDamage : 0,
+    ) ?? null,
     target: gameObject ?? damageContext.target ?? null,
     baseDamage: Number.isFinite(damageContext.baseDamage) ? damageContext.baseDamage : 0,
   };
@@ -83,7 +86,7 @@ export default class RoomManager {
     );
     this.runSeed = createRunSeed();
     this.runProgressionContext = new RunProgressionContext({
-      depth: 6,
+      depth: 1,
       pathId: "default",
       modifierIds: [],
     });
@@ -863,6 +866,13 @@ export default class RoomManager {
       );
     }
     return result;
+  }
+
+  applyEnvironmentalPowerToObject(gameObject, descriptor = {}) {
+    return this.roomEnvironment?.applyEnvironmentalPower?.(gameObject, descriptor) ?? {
+      applied: false,
+      reason: "room-environment-unavailable",
+    };
   }
 
   applyEnvironmentalLineReactions(start, end, damageContext = {}) {

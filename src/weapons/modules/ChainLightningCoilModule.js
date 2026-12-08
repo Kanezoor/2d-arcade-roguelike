@@ -13,6 +13,6 @@ export default class ChainLightningCoilModule extends WeaponModule {
   }
 
   getStatusEffects() {
-    return [{ id: "shock", chance: 0.08, stacks: 1 }];
+    return [{ id: "shock", chance: 0.08, environmentalChance: 0.30, environmentalPowerRatio: 0.35, stacks: 1 }];
   }
 }

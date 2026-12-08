@@ -7,6 +7,39 @@ import WeaponModuleSynergyRegistry from "./modules/WeaponModuleSynergyRegistry.j
 const PROJECTILE_REFERENCE_SPEED = 5;
 const MAX_MODULE_SLOTS = 10;
 
+function normalizeWeaponDamageComponents(definitions, totalDamage) {
+  if (!Array.isArray(definitions) || definitions.length === 0) return null;
+  const entries = definitions.filter(item => item && typeof item === "object" && typeof item.type === "string");
+  if (!entries.length) return null;
+  const explicit = entries.map(item => {
+    const value = Number.isFinite(item.baseDamage) ? item.baseDamage
+      : Number.isFinite(item.amount) ? item.amount
+        : Number.isFinite(item.damage) ? item.damage : null;
+    return value === null ? null : Math.max(0, value);
+  });
+  const fixedTotal = explicit.reduce((sum, value) => sum + (value ?? 0), 0);
+  const remaining = Math.max(0, totalDamage - fixedTotal);
+  const weights = entries.map((item, index) => explicit[index] === null
+    ? Math.max(0, Number.isFinite(item.ratio) ? item.ratio
+      : Number.isFinite(item.weight) ? item.weight
+        : Number.isFinite(item.fraction) ? item.fraction : 1)
+    : 0);
+  const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+  return entries.map((item, index) => {
+    const baseDamage = explicit[index] === null
+      ? (totalWeight > 0 ? remaining * weights[index] / totalWeight : 0)
+      : explicit[index];
+    const normalized = { ...structuredClone(item), type: item.type.trim().toLowerCase(), baseDamage };
+    delete normalized.amount;
+    delete normalized.damage;
+    delete normalized.ratio;
+    delete normalized.weight;
+    delete normalized.fraction;
+    return normalized;
+  });
+}
+
+
 export default class Weapon {
   constructor(owner) {
     this.owner = owner;
@@ -42,6 +75,35 @@ export default class Weapon {
 
   get modules() {
     return this.moduleSlots.filter(Boolean);
+  }
+
+  getDamageComponentsForHit(totalDamage) {
+    return normalizeWeaponDamageComponents(this.damageComponents, Math.max(0, Number.isFinite(totalDamage) ? totalDamage : 0));
+  }
+
+  /** Aggregate optional module hooks into one reusable environmental power contribution. */
+  getEnvironmentalPowerContribution(element, context = {}) {
+    let power = 0;
+    let powerMultiplier = 1;
+    let transferMultiplier = 1;
+    let contributed = false;
+    for (const module of this.modules) {
+      const value = module?.getEnvironmentalPowerContribution?.(element, context);
+      if (Number.isFinite(value)) {
+        power += Math.max(0, value);
+        contributed = true;
+      } else if (value && typeof value === "object") {
+        if (Number.isFinite(value.power)) power += Math.max(0, value.power);
+        if (Number.isFinite(value.flatPower)) power += Math.max(0, value.flatPower);
+        if (Number.isFinite(value.powerMultiplier)) powerMultiplier *= Math.max(0, value.powerMultiplier);
+        else if (Number.isFinite(value.multiplier)) powerMultiplier *= Math.max(0, value.multiplier);
+        if (Number.isFinite(value.transferMultiplier)) transferMultiplier *= Math.max(0, value.transferMultiplier);
+        if (Number.isFinite(value.power) || Number.isFinite(value.flatPower) ||
+            Number.isFinite(value.powerMultiplier) || Number.isFinite(value.multiplier) ||
+            Number.isFinite(value.transferMultiplier)) contributed = true;
+      }
+    }
+    return contributed ? { power, powerMultiplier, transferMultiplier } : null;
   }
 
   loadDefinition(definition) {

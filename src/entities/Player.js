@@ -51,6 +51,8 @@ export default class Player {
     this.activeWeaponSlot = 0;
 
     this.passiveItems = [];
+    // Equipment/passive systems can register typed environmental power sources here.
+    this.environmentalPowerSources = [];
     this.fireButtonDown = false;
     this.blockFireUntilRelease = false;
 
@@ -280,6 +282,43 @@ export default class Player {
     this.weaponSlots[slotIndex] = weapon;
     this.persistWeaponLoadout();
 
+    return true;
+  }
+
+  getEnvironmentalPowerContribution(element, context = {}) {
+    const normalized = String(element ?? "").toLowerCase();
+    const sources = Array.isArray(this.environmentalPowerSources) ? this.environmentalPowerSources : [];
+    let power = 0;
+    let powerMultiplier = 1;
+    let transferMultiplier = 1;
+    let contributed = false;
+    for (const source of sources) {
+      if (!source || String(source.element ?? "").toLowerCase() !== normalized) continue;
+      if (Number.isFinite(source.power)) { power += Math.max(0, source.power); contributed = true; }
+      if (Number.isFinite(source.powerPerHit)) { power += Math.max(0, source.powerPerHit); contributed = true; }
+      if (Number.isFinite(source.powerMultiplier)) { powerMultiplier *= Math.max(0, source.powerMultiplier); contributed = true; }
+      if (Number.isFinite(source.transferMultiplier)) { transferMultiplier *= Math.max(0, source.transferMultiplier); contributed = true; }
+    }
+    return contributed ? { power, powerMultiplier, transferMultiplier } : null;
+  }
+
+  registerEnvironmentalPowerSource(source) {
+    if (!source || typeof source !== "object" || typeof source.element !== "string" || !source.element.trim()) {
+      throw new TypeError("Environmental power sources require an element identifier.");
+    }
+    this.environmentalPowerSources.push({ ...source, element: source.element.toLowerCase() });
+    return this.environmentalPowerSources.length - 1;
+  }
+
+  unregisterEnvironmentalPowerSource(sourceOrIndex) {
+    if (Number.isInteger(sourceOrIndex)) {
+      if (sourceOrIndex < 0 || sourceOrIndex >= this.environmentalPowerSources.length) return false;
+      this.environmentalPowerSources.splice(sourceOrIndex, 1);
+      return true;
+    }
+    const index = this.environmentalPowerSources.indexOf(sourceOrIndex);
+    if (index < 0) return false;
+    this.environmentalPowerSources.splice(index, 1);
     return true;
   }
 

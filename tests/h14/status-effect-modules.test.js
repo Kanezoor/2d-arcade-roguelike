@@ -74,6 +74,11 @@ const ionized = laser.getEffectiveStatusEffects();
 assert.deepEqual(ionized.map(effect => effect.id).sort(), ["radiation", "shock"]);
 assert.ok(ionized.every(effect => effect.chance > (effect.id === "radiation" ? 0.14 : 0.08)),
   "Ion Cascade should improve Radiation and Shock proc chances");
+const ionizedShock = ionized.find(effect => effect.id === "shock");
+assert.ok(ionizedShock.environmentalChance > 0.30,
+  "Ion Cascade should also improve the separate environmental electrification chance");
+assert.ok(ionizedShock.environmentalPowerRatio > 0.35,
+  "Ion Cascade should strengthen electrical power transferred into conductive objects");
 assert.ok(laser.getActiveModuleSynergies().some(item => item.id === "ionCascade"));
 
 // Duplicate same-effect sources combine independent proc chances rather than

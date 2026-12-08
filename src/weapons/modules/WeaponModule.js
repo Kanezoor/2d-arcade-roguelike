@@ -42,4 +42,9 @@ export default class WeaponModule {
 
   modifyContinuousStats() {
   }
+
+  /** Optional contribution to environmental elemental power on a hit. */
+  getEnvironmentalPowerContribution(element, context = {}) {
+    return null;
+  }
 }

@@ -91,8 +91,14 @@ const SYNERGIES = Object.freeze([
     effects: {
       modifyStatusEffects(statusEffects) {
         for (const effect of statusEffects) {
-          if (["radiation", "shock"].includes(effect?.id) && Number.isFinite(effect.chance)) {
-            effect.chance = Math.min(1, effect.chance * 1.15);
+          if (["radiation", "shock"].includes(effect?.id)) {
+            if (Number.isFinite(effect.chance)) effect.chance = Math.min(1, effect.chance * 1.15);
+            if (effect.id === "shock" && Number.isFinite(effect.environmentalChance)) {
+              effect.environmentalChance = Math.min(1, effect.environmentalChance * 1.15);
+            }
+            if (effect.id === "shock" && Number.isFinite(effect.environmentalPowerRatio)) {
+              effect.environmentalPowerRatio *= 1.15;
+            }
           }
         }
       },

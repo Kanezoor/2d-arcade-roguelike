@@ -1,3 +1,4 @@
+import EnvironmentalPowerSystem from "./EnvironmentalPowerSystem.js";
 const FIRE = Object.freeze({
   durationMs: 6000,
   tickIntervalMs: 1000,
@@ -21,13 +22,17 @@ const CORROSION = Object.freeze({
 });
 
 const SHOCK = Object.freeze({
-  // Long enough to read the water's electrified state and test the hazard,
-  // while still remaining a short-lived area denial effect.
+  // Repeated charge inputs build power while the surface remains electrified.
   durationMs: 1400,
-  cooldownMs: 2600,
+  chargeHalfLifeMs: 2600,
+  minimumChargeIntervalMs: 120,
+  chainCooldownMs: 2600,
   chainRadius: 165,
   maxSecondaryTargets: 2,
+  chainPowerTransferRatio: 0.5,
   repeatedSourceCooldownMs: 350,
+  defaultStatusEnvironmentalChance: 0.30,
+  defaultStatusPowerRatio: 0.35,
 });
 
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
@@ -49,6 +54,9 @@ function getStatusEffects(context = {}) {
 function getDamageTypes(context = {}) {
   const components = context.damageResolution?.components;
   const types = Array.isArray(components) ? components.map(item => item?.damageType ?? item?.componentType).filter(Boolean) : [];
+  if (Array.isArray(context.damageComponents)) {
+    types.push(...context.damageComponents.map(item => item?.type ?? item?.damageType ?? item?.componentType).filter(Boolean));
+  }
   if (typeof context.type === "string") types.push(context.type);
   return new Set(types.map(value => String(value).toLowerCase()));
 }
@@ -68,6 +76,7 @@ export default class EnvironmentalReactionSystem {
     this.runtime = roomRuntime;
     this.random = random;
     this.fireChainCounts = new Map();
+    this.powerSystem = EnvironmentalPowerSystem;
   }
 
   getMaterial(instance) {
@@ -95,7 +104,9 @@ export default class EnvironmentalReactionSystem {
         material.traits.corrosionResistance < 0.98 && instance.definition.destructible) {
       reactions.push("corrosion");
     }
-    if ((types.has("electric") || shock) && material.traits.conductivity >= 0.55 && material.traits.electricalResistance <= 0.45) {
+    const environmentalElectricPower = this.powerSystem.resolve("electric", context);
+    if ((types.has("electric") || shock || environmentalElectricPower.power > 0) &&
+        material.traits.conductivity >= 0.55 && material.traits.electricalResistance <= 0.45) {
       reactions.push("shock");
     }
     return reactions;
@@ -152,14 +163,27 @@ export default class EnvironmentalReactionSystem {
     if (reactionTypes.includes("shock")) {
       const spec = findEffect(statusEffects, "shock");
       const direct = directTypes.has("electric");
+      const environmentalPower = this.powerSystem.resolve("electric", context);
+      const passiveOnly = environmentalPower.sourceKind === "passive-source" && !spec;
+      const environmentalChance = direct || passiveOnly
+        ? 1
+        : (Number.isFinite(spec?.environmentalChance)
+          ? spec.environmentalChance
+          : (Number.isFinite(spec?.chance) ? spec.chance : SHOCK.defaultStatusEnvironmentalChance));
       if (this.shouldApplySourceReaction(
         instance,
         context,
         "shock",
-        direct ? 1 : (spec?.chance ?? 1),
+        environmentalChance,
         SHOCK.repeatedSourceCooldownMs,
       )) {
-        result.shock = this.electrify(instance, { allowChain: true });
+        result.shock = this.electrify(instance, {
+          allowChain: true,
+          power: environmentalPower.power,
+          transferMultiplier: environmentalPower.transferMultiplier,
+          sourceKind: environmentalPower.sourceKind,
+        });
+        result.shock.powerResolution = environmentalPower;
         if (result.shock.applied) result.reactions.push("shock");
       }
     }
@@ -249,24 +273,74 @@ export default class EnvironmentalReactionSystem {
     return Boolean(material && material.traits.conductivity >= 0.55 && material.traits.electricalResistance <= 0.45);
   }
 
-  electrify(instance, { allowChain = false } = {}) {
+  getCurrentChargePower(instance, now = this.runtime.clockNow) {
+    const shock = instance?.elementalEffects?.shock;
+    if (!shock) return 0;
+    const chargedAt = Number.isFinite(shock.chargedAt) ? shock.chargedAt : now;
+    return this.powerSystem.decayPower(
+      shock.chargePower,
+      Math.max(0, now - chargedAt),
+      SHOCK.chargeHalfLifeMs,
+    );
+  }
+
+  getHazardDamage(instance, hazardDefinition = instance?.definition?.reactions?.electrifiedHazard) {
+    if (!hazardDefinition) return 0;
+    const chargePower = this.getCurrentChargePower(instance);
+    return this.powerSystem.calculateHazardDamage(
+      hazardDefinition.damage,
+      chargePower,
+      hazardDefinition.damagePerPower ?? 0.2,
+    );
+  }
+
+  electrify(instance, {
+    allowChain = false,
+    power = 0,
+    transferMultiplier = 1,
+    durationMs = SHOCK.durationMs,
+    sourceKind = "weapon-or-passive",
+  } = {}) {
     if (!instance || instance.isDestroyed || !this.isConductive(instance)) {
-      return { applied: false, reason: "material-not-conductive", chainedTargets: [] };
+      return { applied: false, reason: "material-not-conductive", chainedTargets: [], addedCharge: 0 };
     }
     const now = this.runtime.clockNow;
-    const existing = instance.elementalEffects?.shock;
-    if (existing && existing.cooldownUntil > now) {
-      return { applied: false, reason: "shock-cooldown", chainedTargets: [] };
+    const material = this.getMaterial(instance);
+    const transferEfficiency = this.powerSystem.getMaterialTransferEfficiency(
+      material,
+      "electric",
+      transferMultiplier,
+    );
+    const incomingPower = Math.max(0, finite(power)) * transferEfficiency;
+    if (incomingPower <= 0) {
+      return { applied: false, reason: "no-electrical-power", chainedTargets: [], addedCharge: 0 };
     }
+
+    const existing = instance.elementalEffects?.shock;
+    const currentCharge = this.getCurrentChargePower(instance, now);
+    if (existing && Number.isFinite(existing.lastChargeAt) &&
+        now - existing.lastChargeAt < SHOCK.minimumChargeIntervalMs) {
+      return { applied: false, reason: "charge-input-cooldown", chainedTargets: [], addedCharge: 0, chargePower: currentCharge };
+    }
+
+    const chargePower = currentCharge + incomingPower;
+    const chainCooldownUntil = Number.isFinite(existing?.chainCooldownUntil)
+      ? existing.chainCooldownUntil
+      : Number.isFinite(existing?.cooldownUntil) ? existing.cooldownUntil : 0;
+    const shouldChain = allowChain && now >= chainCooldownUntil;
     instance.elementalEffects = instance.elementalEffects ?? {};
     instance.elementalEffects.shock = {
-      expiresAt: now + SHOCK.durationMs,
-      cooldownUntil: now + SHOCK.cooldownMs,
+      expiresAt: now + Math.max(250, finite(durationMs, SHOCK.durationMs)),
+      chainCooldownUntil: shouldChain ? now + SHOCK.chainCooldownMs : chainCooldownUntil,
+      chargePower,
+      chargedAt: now,
+      lastChargeAt: now,
+      sourceKind: sourceKind ?? existing?.sourceKind ?? "weapon-or-passive",
     };
     this.runtime.refreshElementalState(instance);
 
     const chainedTargets = [];
-    if (allowChain) {
+    if (shouldChain) {
       const origin = instance.placement;
       const candidates = this.runtime.objects
         .filter(candidate => candidate !== instance && !candidate.isDestroyed && candidate.gameObject?.active !== false && this.isConductive(candidate))
@@ -279,11 +353,56 @@ export default class EnvironmentalReactionSystem {
 
       for (const candidate of candidates) {
         if (chainedTargets.length >= SHOCK.maxSecondaryTargets) break;
-        const secondary = this.electrify(candidate.instance, { allowChain: false });
+        const secondary = this.electrify(candidate.instance, {
+          allowChain: false,
+          power: incomingPower * SHOCK.chainPowerTransferRatio,
+          durationMs,
+        });
         if (secondary.applied) chainedTargets.push(candidate.instance.placement.id);
       }
     }
-    return { applied: true, chainedTargets };
+    return {
+      applied: true,
+      chainedTargets,
+      addedCharge: incomingPower,
+      chargePower,
+      hazardDamage: this.getHazardDamage(instance),
+      transferEfficiency,
+    };
+  }
+
+  /**
+   * Public deterministic entry point for passive/environmental power sources.
+   * Shoulder equipment, future auras or room devices can charge an object
+   * without pretending to be a weapon hit or rolling an on-hit proc chance.
+   */
+  applyEnvironmentalPower(target, descriptor = {}) {
+    const instance = this.runtime.getInstance(target);
+    if (!instance || instance.isDestroyed) return { applied: false, reason: "invalid-target" };
+    const element = String(descriptor.element ?? "").trim().toLowerCase();
+    if (element === "electric" || element === "shock") {
+      const resolution = this.powerSystem.resolve("electric", {
+        source: descriptor.source ?? null,
+        environmentalPowerSources: [{
+          element: "electric",
+          power: Math.max(0, finite(descriptor.power)),
+          powerMultiplier: Math.max(0, finite(descriptor.powerMultiplier, 1)),
+          transferMultiplier: Math.max(0, finite(descriptor.transferMultiplier, 1)),
+          sourceId: descriptor.sourceId ?? "passive-environmental-source",
+        }],
+      });
+      const result = this.electrify(instance, {
+        allowChain: descriptor.allowChain !== false,
+        power: resolution.power,
+        transferMultiplier: resolution.transferMultiplier,
+        durationMs: descriptor.durationMs ?? SHOCK.durationMs,
+        sourceKind: descriptor.sourceKind ?? "passive-source",
+      });
+      result.powerResolution = resolution;
+      if (result.applied) this.runtime.refreshElementalState(instance);
+      return result;
+    }
+    return { applied: false, reason: "unsupported-environmental-power-element", element };
   }
 
   update() {
@@ -399,14 +518,20 @@ export default class EnvironmentalReactionSystem {
         }
       }
 
-      if (effects.shock && now >= effects.shock.expiresAt && instance.runtimeData.isElectrified) {
-        // Stop the hazard/visual when the charge expires, but retain the state
-        // until its longer anti-retrigger cooldown has elapsed.
-        changed = true;
-      }
-      if (effects.shock && now >= effects.shock.cooldownUntil) {
-        delete effects.shock;
-        changed = true;
+      if (effects.shock) {
+        if (now >= effects.shock.expiresAt && instance.runtimeData.isElectrified) {
+          // Stop the hazard/visual when active charge expires.
+          changed = true;
+        }
+        const chainCooldownUntil = effects.shock.chainCooldownUntil ?? effects.shock.cooldownUntil ?? 0;
+        if (now >= Math.max(effects.shock.expiresAt, chainCooldownUntil)) {
+          delete effects.shock;
+          changed = true;
+        } else if (now < effects.shock.expiresAt && instance.definition.reactions?.electrifiedHazard) {
+          // Charge decays continuously; keep the live contact damage and label
+          // synchronized without extending the effect or resetting its decay.
+          this.runtime.refreshElementalState(instance, { persist: false });
+        }
       }
 
       if (changed) this.runtime.refreshElementalState(instance);
@@ -418,4 +543,5 @@ export const ENVIRONMENTAL_REACTION_DEFAULTS = Object.freeze({
   fire: FIRE,
   corrosion: CORROSION,
   shock: SHOCK,
+  power: Object.freeze({ chargeHalfLifeMs: SHOCK.chargeHalfLifeMs, hazardDamagePerPower: 0.2 }),
 });

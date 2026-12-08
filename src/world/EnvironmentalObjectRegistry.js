@@ -391,7 +391,7 @@ export function createDefaultEnvironmentalObjectRegistry() {
         collision: { mode: "sensor", shape: "ellipse", blocksMovement: false, blocksProjectiles: false },
         structure: { layers: [{ materialId: "water" }] },
         reactions: {
-          electrifiedHazard: { damage: 3, cooldownMs: 850, affects: ["player", "enemy", "trainingDummy"], damageType: "electric" },
+          electrifiedHazard: { damage: 3, damagePerPower: 0.2, cooldownMs: 850, affects: ["player", "enemy", "trainingDummy"], damageType: "electric" },
         },
         metadata: {
           material: "water",
