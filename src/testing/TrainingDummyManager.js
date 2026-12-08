@@ -16,6 +16,7 @@ export default class TrainingDummyManager {
     this.activeProfileId = "unarmored";
     this.defaultHealthMode = "infinite";
     this.defaultMaxHealth = 1000;
+    this.defaultShowDamageNumbers = true;
   }
 
   get currentProfile() {
@@ -88,6 +89,7 @@ export default class TrainingDummyManager {
       maxHealth: options.maxHealth ?? this.defaultMaxHealth,
       autoResetDelayMs: options.autoResetDelayMs ?? 1200,
       statusEffects: options.statusEffects,
+      showDamageNumbers: options.showDamageNumbers ?? this.defaultShowDamageNumbers,
     });
     this.dummies.push(dummy);
     this.scene.trainingDummies?.add?.(dummy.sprite);
@@ -147,6 +149,17 @@ export default class TrainingDummyManager {
     return this.getDummies().map(dummy => dummy.setDefenseConfig(defenseConfig, { replace: true, profileId }));
   }
 
+
+  setDamageNumbersEnabledAll(enabled) {
+    if (typeof enabled !== "boolean") return false;
+    this.defaultShowDamageNumbers = enabled;
+    this.configureAll({ showDamageNumbers: enabled });
+    return this.defaultShowDamageNumbers;
+  }
+
+  toggleDamageNumbersAll() {
+    return this.setDamageNumbersEnabledAll(!this.defaultShowDamageNumbers);
+  }
 
   setHealthModeAll(healthMode) {
     if (!["infinite", "finite", "resetting"].includes(healthMode)) return false;

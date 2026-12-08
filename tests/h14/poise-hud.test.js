@@ -48,10 +48,19 @@ const elite = {
   poise: 3,
   maxPoise: 7,
   isPoiseBroken: false,
+  healthBarMode: "on-damage",
+  healthBarVisibleUntil: 2000,
 };
 const eliteSprite = { active: true, x: 200, y: 300, width: 40, height: 40, enemy: elite };
-const ordinary = { isDead: false, hasPoise: false, health: 3, maxHealth: 3 };
+const ordinary = { isDead: false, hasPoise: false, health: 3, maxHealth: 3, healthBarMode: "on-damage", healthBarVisibleUntil: 0 };
 const ordinarySprite = { active: true, x: 280, y: 300, width: 30, height: 30, enemy: ordinary };
+const persistentHealthBarEnemy = {
+  isDead: false, hasPoise: false, health: 6, maxHealth: 12,
+  healthBarMode: "always", healthBarVisibleUntil: 0,
+};
+const persistentHealthBarSprite = {
+  active: true, x: 360, y: 320, width: 50, height: 50, enemy: persistentHealthBarEnemy,
+};
 const enemyGraphics = createFakeGraphics();
 const boss = {
   isDead: false,
@@ -61,6 +70,7 @@ const boss = {
   poise: 35,
   maxPoise: 100,
   isPoiseBroken: false,
+  displayName: "Test Warden",
   sprite: { active: true },
 };
 const gameScene = {
@@ -68,28 +78,46 @@ const gameScene = {
   time: { now: 500 },
   score: 15,
   roomManager: { boss },
-  enemies: { getChildren: () => [eliteSprite, ordinarySprite] },
+  enemies: { getChildren: () => [eliteSprite, ordinarySprite, persistentHealthBarSprite] },
   enemyHpGraphics: enemyGraphics,
 };
 
 drawUI(gameScene, hudScene);
 assert.equal(hudScene.bossTitleText.visible, true);
 assert.equal(hudScene.bossPoiseText.visible, true);
-assert.equal(hudScene.bossTitleText.value, "BOSS");
 assert.equal(hudScene.bossPoiseText.value, "POISE");
-assert.ok(hudGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 20 && command.args[3] === 12),
-  "boss health bar is rendered in screen space");
-assert.ok(hudGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 48 && command.args[3] === 5),
-  "boss Poise bar is separate from boss health and stays above the player HP row");
-assert.ok(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 272 && command.args[3] === 3),
-  "opted-in elite receives a small world-space Poise bar");
-assert.equal(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[0] > 260 && command.args[1] === 272 && command.args[3] === 3), false,
-  "ordinary enemy does not receive a Poise bar");
+assert.equal(hudScene.bossTitleText.value, "Test Warden");
+assert.equal(hudScene.bossHealthText.value, "65 / 100");
+assert.ok(hudGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 22 && command.args[3] === 14),
+  "boss health bar is rendered in screen space at the top of the display");
+assert.ok(hudGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 47 && command.args[3] === 5),
+  "boss Poise bar is separate from boss health");
+assert.ok(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 272 && command.args[3] === 4),
+  "recently damaged elite shows its temporary world-space health bar");
+assert.ok(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 278 && command.args[3] === 3),
+  "elite Poise bar is positioned below its temporary health bar");
+assert.equal(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[0] > 260 && command.args[0] < 300 && command.args[3] === 4), false,
+  "untouched ordinary enemy has no persistent health bar");
+assert.ok(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 287 && command.args[3] === 5),
+  "an explicitly configured serious enemy can retain a persistent health bar");
+
+// The current health fill must reflect the actual enemy object health ratio.
+elite.health = 5;
+drawUI(gameScene, hudScene);
+const eliteHealthFill = enemyGraphics.commands.find(command => command.op === "fillRect" && Math.abs(command.args[0] - (200 - 40 * 0.88 / 2)) < 0.01 && command.args[1] === 272 && command.args[3] === 4 && command.args[2] < 35.2);
+assert.ok(eliteHealthFill, "enemy health fill decreases with the enemy's current HP");
+
+// After its brief damage-feedback window, an ordinary enemy bar hides again.
+gameScene.time.now = 2100;
+drawUI(gameScene, hudScene);
+assert.equal(enemyGraphics.commands.some(command => command.op === "fillRect" && command.args[1] === 272 && command.args[3] === 4), false,
+  "temporary enemy health bars hide after the feedback window expires");
 
 boss.isDead = true;
 drawUI(gameScene, hudScene);
 assert.equal(hudScene.bossTitleText.visible, false, "boss UI hides after boss defeat");
 assert.equal(hudScene.bossPoiseText.visible, false, "boss Poise UI hides after boss defeat");
+assert.equal(hudScene.bossHealthText.visible, false, "boss numeric health label hides after boss defeat");
 
 boss.isDead = false;
 boss.hasPoise = false;

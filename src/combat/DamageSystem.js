@@ -249,6 +249,10 @@ export default class DamageSystem {
     const weapon = resolveWeapon(context);
     const target = context.target;
     const beforeHealth = Number.isFinite(target.health) ? target.health : null;
+    // Enemy/Boss.takeDamage() may destroy the Phaser sprite immediately on a
+    // lethal hit. Capture its presentation transform before that can happen so
+    // the floating damage number never has to query a destroyed Game Object.
+    const feedbackAnchor = this.captureFeedbackAnchor(target);
     const resolution = this.calculate(context);
     context.damageResolution = resolution;
     context.finalDamage = resolution.finalDamage;
@@ -288,7 +292,15 @@ export default class DamageSystem {
     }
     target.lastDamageResolution = { ...resolution, appliedDamage, appliedPoiseDamage: context.appliedPoiseDamage };
 
-    const scene = weapon?.scene ?? target.scene ?? context.source?.scene ?? null;
+    const scene = weapon?.scene ?? target.scene ?? context.source?.scene ?? context.source?.projectile?.scene ?? null;
+    if (appliedDamage > 0 && target?.sprite?.enemy === target && target.healthBarMode !== "hidden") {
+      const now = finite(scene?.time?.now, 0);
+      target.healthBarVisibleUntil = Math.max(finite(target.healthBarVisibleUntil), now + 1650);
+    }
+    if (appliedDamage > 0) {
+      scene?.combatFeedbackSystem?.showDamage?.(context, resolution, appliedDamage, feedbackAnchor);
+    }
+
     if (weapon && appliedDamage > 0 && this.isWeaponDamageTarget(target)) {
       scene?.weaponTestingLab?.recordDamage?.(weapon, target, {
         requestedDamage: context.baseDamage,
@@ -313,6 +325,23 @@ export default class DamageSystem {
     }
 
     return targetResult;
+  }
+
+  static captureFeedbackAnchor(target) {
+    const sprite = target?.sprite;
+    if (!sprite || sprite.active === false) return null;
+    const x = Number(sprite.x);
+    const y = Number(sprite.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const displayWidth = Number(sprite.displayWidth);
+    const displayHeight = Number(sprite.displayHeight);
+    const width = Number.isFinite(displayWidth) && displayWidth > 0
+      ? displayWidth
+      : (Number.isFinite(Number(sprite.width)) && Number(sprite.width) > 0 ? Number(sprite.width) : 32);
+    const height = Number.isFinite(displayHeight) && displayHeight > 0
+      ? displayHeight
+      : (Number.isFinite(Number(sprite.height)) && Number(sprite.height) > 0 ? Number(sprite.height) : width);
+    return { x, y, width, height };
   }
 
   static isWeaponDamageTarget(target) {

@@ -84,25 +84,33 @@ export default class WeaponTestingLabPanel {
       this.refresh(true);
     }, 0x166534, 9);
 
-    this.burnTestButton = this.createButton(16, 294, 104, 24, "TEST BURN", () => this.testStatusEffect("burn"), 0x9a3412, 9);
-    this.radiationTestButton = this.createButton(126, 294, 104, 24, "TEST RAD", () => this.testStatusEffect("radiation"), 0x4d7c0f, 9);
-    this.corrosionTestButton = this.createButton(236, 294, 104, 24, "TEST CORROSION", () => this.testStatusEffect("corrosion"), 0x0f766e, 8);
-    this.shockTestButton = this.createButton(346, 294, 108, 24, "TEST SHOCK", () => this.testStatusEffect("shock"), 0x1d4ed8, 9);
+    this.damageNumbersButton = this.createButton(16, 292, 438, 24, "DUMMY DAMAGE NUMBERS: ON", () => {
+      const enabled = this.gameScene?.trainingDummyManager?.toggleDamageNumbersAll?.();
+      this.notice = typeof enabled === "boolean"
+        ? `Floating damage numbers ${enabled ? "enabled" : "disabled"} for all training dummies.`
+        : "Unable to change training dummy damage-number visibility.";
+      this.refresh(true);
+    }, 0x1e3a5f, 9);
 
-    this.startButton = this.createButton(16, 326, 210, 28, "START ACTIVE WEAPON", () => {
+    this.burnTestButton = this.createButton(16, 322, 104, 24, "TEST BURN", () => this.testStatusEffect("burn"), 0x9a3412, 9);
+    this.radiationTestButton = this.createButton(126, 322, 104, 24, "TEST RAD", () => this.testStatusEffect("radiation"), 0x4d7c0f, 9);
+    this.corrosionTestButton = this.createButton(236, 322, 104, 24, "TEST CORROSION", () => this.testStatusEffect("corrosion"), 0x0f766e, 8);
+    this.shockTestButton = this.createButton(346, 322, 108, 24, "TEST SHOCK", () => this.testStatusEffect("shock"), 0x1d4ed8, 9);
+
+    this.startButton = this.createButton(16, 354, 210, 28, "START ACTIVE WEAPON", () => {
       const weapon = this.gameScene?.player?.activeWeapon;
       const result = this.lab?.startRecording(weapon);
       if (!result?.ok) this.notice = result?.reason ?? "No active weapon.";
       else this.notice = `Recording ${weapon.displayName ?? weapon.name}.`;
       this.refresh(true);
     }, 0x155e75);
-    this.stopButton = this.createButton(230, 326, 224, 28, "STOP & SAVE REPORT", () => {
+    this.stopButton = this.createButton(230, 354, 224, 28, "STOP & SAVE REPORT", () => {
       const result = this.lab?.stopRecording();
       this.notice = result?.ok ? `Saved report ${result.report.id}.` : (result?.reason ?? "No active test.");
       this.refresh(true);
     }, 0x166534);
 
-    this.reportsText = hudScene.add.text(16, 366, "", {
+    this.reportsText = hudScene.add.text(16, 394, "", {
       fontFamily: "monospace", fontSize: "10px", color: "#cbd5e1", lineSpacing: 4,
       wordWrap: { width: this.panelWidth - 32 },
     });
@@ -126,6 +134,7 @@ export default class WeaponTestingLabPanel {
       this.lowerHpButton,
       this.raiseHpButton,
       this.resetHpButton,
+      this.damageNumbersButton,
       this.burnTestButton,
       this.radiationTestButton,
       this.corrosionTestButton,
@@ -251,6 +260,7 @@ export default class WeaponTestingLabPanel {
     const latestDummy = [...dummies].sort((a, b) => (b.lastDamageAt ?? 0) - (a.lastDamageAt ?? 0))[0];
     const latestBreakdown = formatLastDamageBreakdown(latestDummy?.lastDamageResolution);
     this.setButtonLabel(this.healthModeButton, `HEALTH MODE: ${(dummyManager?.defaultHealthMode ?? "infinite").toUpperCase()}`);
+    this.setButtonLabel(this.damageNumbersButton, `DUMMY DAMAGE NUMBERS: ${(dummyManager?.defaultShowDamageNumbers ?? true) ? "ON" : "OFF"}`);
     this.setButtonLabel(this.lowerHpButton, `MAX HP ÷ 2  (${format((dummyManager?.defaultMaxHealth ?? 1000) / 2, 0)})`);
     this.setButtonLabel(this.raiseHpButton, `MAX HP × 2  (${format((dummyManager?.defaultMaxHealth ?? 1000) * 2, 0)})`);
 

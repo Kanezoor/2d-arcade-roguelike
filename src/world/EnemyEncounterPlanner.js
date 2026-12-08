@@ -139,6 +139,7 @@ export default class EnemyEncounterPlanner {
           role: archetype.role,
           tier: archetype.tier,
           budgetCost: archetype.cost,
+          ...(archetype.healthBarMode ? { healthBarMode: archetype.healthBarMode } : {}),
         });
       }
     } else {
@@ -161,6 +162,7 @@ export default class EnemyEncounterPlanner {
           role: archetype.role,
           tier: archetype.tier,
           budgetCost: archetype.cost,
+          ...(archetype.healthBarMode ? { healthBarMode: archetype.healthBarMode } : {}),
         });
         remainingBudget = Math.max(0, remainingBudget - archetype.cost);
         if (remainingBudget <= 0) break;

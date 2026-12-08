@@ -32,6 +32,7 @@ export default class TrainingDummy {
     maxHealth = 1000,
     autoResetDelayMs = 1200,
     statusEffects = { enabled: true, acceptedIds: null },
+    showDamageNumbers = true,
   } = {}) {
     if (!scene?.add?.circle || !scene?.matter?.add?.gameObject) {
       throw new TypeError("TrainingDummy requires a Phaser scene with Matter support.");
@@ -44,6 +45,7 @@ export default class TrainingDummy {
     this.id = id ?? `training-dummy-${Date.now().toString(36)}`;
     this.name = name;
     this.isTrainingDummy = true;
+    this.showDamageNumbers = showDamageNumbers !== false;
     this.radius = radius;
     this.profileId = profileId;
     this.healthMode = ["infinite", "finite", "resetting"].includes(healthMode) ? healthMode : "infinite";
@@ -124,6 +126,7 @@ export default class TrainingDummy {
       profileId: patch.profileId ?? "custom",
     });
     if (patch.statusEffects) this.statusEffectConfig = mergeConfig(this.statusEffectConfig, patch.statusEffects);
+    if (typeof patch.showDamageNumbers === "boolean") this.showDamageNumbers = patch.showDamageNumbers;
 
     const hasMaxHealth = Number.isFinite(patch.maxHealth) && patch.maxHealth > 0;
     if (hasMaxHealth) {
@@ -160,6 +163,7 @@ export default class TrainingDummy {
       healthMode: this.healthMode,
       maxHealth: this.configuredMaxHealth,
       autoResetDelayMs: this.autoResetDelayMs,
+      showDamageNumbers: this.showDamageNumbers,
       defense: clone(this.damageDefense),
       statusEffects: clone(this.statusEffectConfig),
     };

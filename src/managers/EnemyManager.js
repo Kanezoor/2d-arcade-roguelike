@@ -331,6 +331,10 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
   if (spawnOptions.poiseConfig && typeof spawnOptions.poiseConfig === "object") {
     config.poiseConfig = { ...(config.poiseConfig ?? {}), ...structuredClone(spawnOptions.poiseConfig) };
   }
+  const requestedHealthBarMode = spawnOptions.healthBarMode ?? config.healthBarMode ?? "on-damage";
+  config.healthBarMode = ["always", "on-damage", "hidden"].includes(requestedHealthBarMode)
+    ? requestedHealthBarMode
+    : "on-damage";
   config.id = spawnOptions.id ?? null;
   config.spawnPointId = spawnOptions.spawnPointId ?? null;
   config.spawnRole = spawnOptions.role ?? null;

@@ -281,6 +281,7 @@ const heavyWeapon = {
         y: 120,
         hasPoise: true,
         poiseConfig: { maxPoise: 75, recoveryPerSecond: 9 },
+        healthBarMode: "always",
       }],
     },
   });
@@ -290,6 +291,8 @@ const heavyWeapon = {
     phaseDamageMultipliers: { 1: 1, 2: 0.6 },
   });
   assert.equal(restored.enemySpawnPlan.entries[0].hasPoise, true);
+  assert.equal(restored.enemySpawnPlan.entries[0].healthBarMode, "always",
+    "authored spawn plans preserve explicit persistent health-bar visibility for future special enemies");
   assert.deepEqual(restored.enemySpawnPlan.entries[0].poiseConfig, {
     maxPoise: 75, recoveryPerSecond: 9,
   });

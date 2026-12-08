@@ -17,6 +17,7 @@ import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 import TrainingDummyManager from "./testing/TrainingDummyManager.js";
 import { dispatchDeveloperHotkey } from "./input/DeveloperHotkeys.js";
 import StatusEffectSystem from "./combat/statusEffects/StatusEffectSystem.js";
+import FloatingDamageNumberSystem from "./combat/feedback/FloatingDamageNumberSystem.js";
 import { resolveEnvironmentalHazardTarget } from "./world/EnvironmentalHazardTarget.js";
 
 export class GameScene extends Phaser.Scene {
@@ -59,6 +60,7 @@ export class GameScene extends Phaser.Scene {
 
     createEnemies(this);
     this.statusEffectSystem = new StatusEffectSystem(this);
+    this.combatFeedbackSystem = new FloatingDamageNumberSystem(this);
 
     this.player.inventory.addItem(
       new InventoryItem(ITEM_DEFINITIONS.precision),
@@ -182,6 +184,7 @@ export class GameScene extends Phaser.Scene {
       this.input.keyboard.off("keydown", this.handleDeveloperHotkeys, this);
       this.trainingDummyManager?.destroy?.();
       this.statusEffectSystem?.destroy?.();
+      this.combatFeedbackSystem?.destroy?.();
     });
     this.particles = this.add.group();
     this.rewards = this.add.group();

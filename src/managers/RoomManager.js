@@ -86,7 +86,7 @@ export default class RoomManager {
     );
     this.runSeed = createRunSeed();
     this.runProgressionContext = new RunProgressionContext({
-      depth: 1,
+      depth: 6,
       pathId: "default",
       modifierIds: [],
     });
@@ -382,6 +382,7 @@ export default class RoomManager {
         poiseConfig: entry.poiseConfig && typeof entry.poiseConfig === "object"
           ? entry.poiseConfig
           : undefined,
+        healthBarMode: entry.healthBarMode,
       });
       if (enemy) spawned.push(enemy);
     }

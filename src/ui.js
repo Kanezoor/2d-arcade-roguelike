@@ -26,7 +26,13 @@ export function layoutUI(hudScene) {
   hudScene.scoreText.setPosition(20, 20);
   const centerX = width / 2;
   hudScene.bossTitleText?.setPosition(centerX, 8);
-  hudScene.bossPoiseText?.setPosition(centerX, 39);
+  hudScene.bossHealthText?.setPosition(centerX, 29);
+  hudScene.bossPoiseText?.setPosition(centerX, 58);
+}
+
+
+function finiteUiTime(value) {
+  return Number.isFinite(value) ? value : 0;
 }
 
 export function drawUI(gameScene, hudScene) {
@@ -95,16 +101,18 @@ export function drawUI(gameScene, hudScene) {
   const boss = gameScene.roomManager?.boss ?? null;
   const bossVisible = Boolean(boss && !boss.isDead && boss.sprite?.active !== false);
   hudScene.bossTitleText?.setVisible?.(bossVisible);
+  hudScene.bossHealthText?.setVisible?.(bossVisible);
   hudScene.bossPoiseText?.setVisible?.(bossVisible && boss.hasPoise === true);
   if (bossVisible) {
-    const bossBarWidth = Math.min(420, Math.max(180, hudScene.scale.width * 0.42));
+    const bossBarWidth = Math.min(520, Math.max(200, hudScene.scale.width * 0.46));
     const bossBarX = (hudScene.scale.width - bossBarWidth) / 2;
-    const bossHealthY = 20;
-    const bossHealthHeight = 12;
+    const bossHealthY = 22;
+    const bossHealthHeight = 14;
     const bossHealthRatio = Phaser.Math.Clamp(boss.health / Math.max(1, boss.maxHealth), 0, 1);
-    hudScene.bossTitleText?.setText?.("BOSS");
+    hudScene.bossTitleText?.setText?.(boss.displayName ?? boss.name ?? "BOSS");
+    hudScene.bossHealthText?.setText?.(`${Math.ceil(boss.health)} / ${Math.ceil(boss.maxHealth)}`);
 
-    graphics.fillStyle(0x252525, 0.82);
+    graphics.fillStyle(0x171b22, 0.94);
     graphics.fillRect(bossBarX, bossHealthY, bossBarWidth, bossHealthHeight);
     graphics.fillStyle(0xc73535, 1);
     graphics.fillRect(bossBarX, bossHealthY, bossBarWidth * bossHealthRatio, bossHealthHeight);
@@ -114,12 +122,12 @@ export function drawUI(gameScene, hudScene) {
     if (boss.hasPoise === true && boss.maxPoise > 0) {
       const poiseWidth = bossBarWidth * 0.72;
       const poiseX = (hudScene.scale.width - poiseWidth) / 2;
-      const poiseY = 48;
+      const poiseY = 47;
       const poiseHeight = 5;
       const poiseRatio = boss.isPoiseBroken
         ? 0
         : Phaser.Math.Clamp(boss.poise / Math.max(1, boss.maxPoise), 0, 1);
-      graphics.fillStyle(0x252525, 0.82);
+      graphics.fillStyle(0x252525, 0.9);
       graphics.fillRect(poiseX, poiseY, poiseWidth, poiseHeight);
       graphics.fillStyle(boss.isPoiseBroken ? 0xff754f : 0x31c6d5, 1);
       graphics.fillRect(poiseX, poiseY, poiseWidth * poiseRatio, poiseHeight);
@@ -132,36 +140,51 @@ export function drawUI(gameScene, hudScene) {
     hudScene.scoreText.setText(`Score: ${gameScene.score ?? 0}`);
   }
 
-  // Enemy health bars belong to world space and must follow the gameplay camera.
+  // Ordinary enemy health bars are temporary and appear after damage. A future
+  // special/elite can opt into a persistent bar with healthBarMode: "always".
+  // Read health from sprite.enemy (the old code incorrectly read it from the
+  // Phaser sprite itself, producing a permanently red full-width bar).
   const enemyGraphics = gameScene.enemyHpGraphics;
   if (enemyGraphics) {
     enemyGraphics.clear();
-    gameScene.enemies?.getChildren().forEach(enemy => {
-      if (!enemy.active || enemy.health >= enemy.maxHealth) return;
-      const enemyY = enemy.y - enemy.height / 2 - 8;
-      const enemyWidth = enemy.width;
-      const percent = Phaser.Math.Clamp(enemy.health / Math.max(1, enemy.maxHealth), 0, 1);
-      enemyGraphics.fillStyle(0xff0000, 1);
-      enemyGraphics.fillRect(enemy.x - enemyWidth / 2, enemyY, enemyWidth, 4);
-      enemyGraphics.fillStyle(0x00ff00, 1);
-      enemyGraphics.fillRect(enemy.x - enemyWidth / 2, enemyY, enemyWidth * percent, 4);
-    });
+    const now = finiteUiTime(gameScene.time?.now);
     gameScene.enemies?.getChildren().forEach(enemySprite => {
       const enemy = enemySprite?.enemy;
-      if (!enemySprite?.active || !enemy || enemy.isDead || enemy.hasPoise !== true || enemy.maxPoise <= 0) return;
-      const healthBarVisible = enemy.health < enemy.maxHealth;
-      const barY = enemySprite.y - enemySprite.height / 2 - 8 + (healthBarVisible ? 5 : 0);
-      const barWidth = Math.max(14, enemySprite.width * 0.78);
+      if (!enemySprite?.active || !enemy || enemy.isDead || enemy.health <= 0) return;
+
+      const mode = enemy.healthBarMode ?? "on-damage";
+      const showHealthBar = mode === "always" || (mode === "on-damage" && now < (enemy.healthBarVisibleUntil ?? 0));
+      const spriteHeight = Math.max(16, enemySprite.displayHeight ?? enemySprite.height ?? 32);
+      const spriteWidth = Math.max(16, enemySprite.displayWidth ?? enemySprite.width ?? 32);
+      const barWidth = Math.max(18, Math.min(76, spriteWidth * 0.88));
+      const barHeight = Math.max(3, Math.min(5, spriteHeight * 0.1));
       const barX = enemySprite.x - barWidth / 2;
-      const ratio = enemy.isPoiseBroken
-        ? 0
-        : Phaser.Math.Clamp(enemy.poise / Math.max(1, enemy.maxPoise), 0, 1);
-      enemyGraphics.fillStyle(0x202a32, 0.9);
-      enemyGraphics.fillRect(barX, barY, barWidth, 3);
-      enemyGraphics.fillStyle(enemy.isPoiseBroken ? 0xff754f : 0x31c6d5, 1);
-      enemyGraphics.fillRect(barX, barY, barWidth * ratio, 3);
-      enemyGraphics.lineStyle(0.75, 0xd8f7fa, 0.75);
-      enemyGraphics.strokeRect(barX, barY, barWidth, 3);
+      const barY = enemySprite.y - spriteHeight / 2 - 8;
+      const ratio = Phaser.Math.Clamp(enemy.health / Math.max(1, enemy.maxHealth), 0, 1);
+
+      if (showHealthBar) {
+        enemyGraphics.fillStyle(0x151b22, 0.88);
+        enemyGraphics.fillRect(barX, barY, barWidth, barHeight);
+        enemyGraphics.fillStyle(0xe34b4b, 1);
+        enemyGraphics.fillRect(barX, barY, barWidth * ratio, barHeight);
+        enemyGraphics.lineStyle(0.75, 0xffffff, 0.65);
+        enemyGraphics.strokeRect(barX, barY, barWidth, barHeight);
+      }
+
+      if (enemy.hasPoise === true && enemy.maxPoise > 0) {
+        const poiseWidth = barWidth * 0.8;
+        const poiseX = enemySprite.x - poiseWidth / 2;
+        const poiseY = barY + (showHealthBar ? barHeight + 2 : 0);
+        const poiseRatio = enemy.isPoiseBroken
+          ? 0
+          : Phaser.Math.Clamp(enemy.poise / Math.max(1, enemy.maxPoise), 0, 1);
+        enemyGraphics.fillStyle(0x202a32, 0.9);
+        enemyGraphics.fillRect(poiseX, poiseY, poiseWidth, 3);
+        enemyGraphics.fillStyle(enemy.isPoiseBroken ? 0xff754f : 0x31c6d5, 1);
+        enemyGraphics.fillRect(poiseX, poiseY, poiseWidth * poiseRatio, 3);
+        enemyGraphics.lineStyle(0.75, 0xd8f7fa, 0.75);
+        enemyGraphics.strokeRect(poiseX, poiseY, poiseWidth, 3);
+      }
     });
   }
 }
@@ -206,6 +229,15 @@ export function createUI(hudScene) {
     stroke: "#202020",
     strokeThickness: 3,
   }).setOrigin(0.5).setScrollFactor(0).setDepth(100).setVisible(false);
+
+  hudScene.bossHealthText = hudScene.add.text(0, 0, "", {
+    fontFamily: "sans-serif",
+    fontSize: "10px",
+    color: "#ffffff",
+    align: "center",
+    stroke: "#202020",
+    strokeThickness: 2,
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(101).setVisible(false);
 
   hudScene.bossPoiseText = hudScene.add.text(0, 0, "POISE", {
     fontFamily: "sans-serif",

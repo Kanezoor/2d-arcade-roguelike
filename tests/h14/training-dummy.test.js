@@ -65,6 +65,14 @@ assert.equal(spawned.ok, true);
 assert.equal(scene.trainingDummies.getChildren().length, 1);
 const dummy = spawned.dummy;
 assert.equal(dummy.healthMode, "infinite");
+assert.equal(dummy.showDamageNumbers, true, "new dummies show floating damage numbers by default");
+manager.setDamageNumbersEnabledAll(false);
+assert.equal(dummy.showDamageNumbers, false, "manager toggle disables damage numbers on all existing dummies");
+assert.equal(manager.defaultShowDamageNumbers, false, "manager remembers the default for newly spawned dummies");
+manager.toggleDamageNumbersAll();
+assert.equal(dummy.showDamageNumbers, true, "manager toggle re-enables damage numbers on existing dummies");
+assert.equal(manager.defaultShowDamageNumbers, true);
+assert.equal(dummy.getConfiguration().showDamageNumbers, true, "dummy configuration exposes the presentation setting");
 
 // The dummy can be reconfigured without destroying or respawning it.
 dummy.setDefenseConfig({ flatArmor: 5, resistances: { laser: 0.5 } });
@@ -171,5 +179,11 @@ assert.equal(dummy.health, Infinity);
 assert.equal(manager.defaultHealthMode, "infinite");
 assert.equal(manager.clearAll(), 1, "RoomManager clearAll hook must remove all room-local dummies.");
 assert.equal(scene.trainingDummies.getChildren().length, 0);
+manager.setDamageNumbersEnabledAll(false);
+const disabledByDefault = manager.spawnAt(520, 520);
+assert.equal(disabledByDefault.ok, true);
+assert.equal(disabledByDefault.dummy.showDamageNumbers, false,
+  "new dummies inherit the current manager-wide damage-number visibility setting");
+assert.equal(manager.clearAll(), 1);
 
-console.log("training-dummy.test.js: spawn, flexible defenses, non-lethal damage, lab reporting, profile updates, finite/resetting modes and cleanup passed");
+console.log("training-dummy.test.js: spawn, flexible defenses, damage-number visibility controls, non-lethal damage, lab reporting, profile updates, finite/resetting modes and cleanup passed");

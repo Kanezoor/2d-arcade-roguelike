@@ -18,6 +18,11 @@ export default class Enemy {
     this.health = config.health;
     this.maxHealth = config.health;
     this.isDead = false;
+    const requestedHealthBarMode = config.healthBarMode ?? "on-damage";
+    this.healthBarMode = ["always", "on-damage", "hidden"].includes(requestedHealthBarMode)
+      ? requestedHealthBarMode
+      : "on-damage";
+    this.healthBarVisibleUntil = 0;
     this.speed = config.speed;
     this.damage = config.damage;
     this.score = config.score;

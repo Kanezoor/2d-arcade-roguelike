@@ -228,6 +228,9 @@ export default class RoomDefinition {
           entry.x < 0 || entry.x > this.width || entry.y < 0 || entry.y > this.height) {
         throw new TypeError(`Room "${this.id}" enemy spawn entries require ids, archetypes and room-local coordinates.`);
       }
+      if (entry.healthBarMode !== undefined && !["always", "on-damage", "hidden"].includes(entry.healthBarMode)) {
+        throw new TypeError(`Room "${this.id}" enemy spawn entry healthBarMode must be always, on-damage or hidden.`);
+      }
       if (ids.has(entry.id)) throw new Error(`Room "${this.id}" has duplicate enemy spawn id "${entry.id}".`);
       if (spawnPointIds.has(entry.spawnPointId)) throw new Error(`Room "${this.id}" reuses spawn point "${entry.spawnPointId}".`);
       ids.add(entry.id);
