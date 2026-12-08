@@ -76,7 +76,7 @@ function isCandidateClear(scene, enemy, point, config, accepted) {
   if (!room || !isPointInsideRoom(room, point.x, point.y, config.minRoomPadding)) return false;
   if (player && Math.hypot(point.x - player.x, point.y - player.y) < config.minPlayerDistance) return false;
   if (typeof environment?.isSafeSpawnPosition === "function") {
-    if (!environment.isSafeSpawnPosition(point.x, point.y, 18)) return false;
+    if (!environment.isSafeSpawnPosition(point.x, point.y, 18, "enemy")) return false;
   } else if (typeof environment?.isPositionClear === "function" &&
       !environment.isPositionClear(point.x, point.y, 18)) {
     return false;

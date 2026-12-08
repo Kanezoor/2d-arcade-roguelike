@@ -383,6 +383,8 @@ export default class RoomManager {
           ? entry.poiseConfig
           : undefined,
         healthBarMode: entry.healthBarMode,
+        environmentalTacticsProfileId: entry.environmentalTacticsProfileId,
+        environmentalTacticsConfig: entry.environmentalTacticsConfig,
       });
       if (enemy) spawned.push(enemy);
     }

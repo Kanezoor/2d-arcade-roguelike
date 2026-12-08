@@ -500,6 +500,59 @@ export default class RoomEnvironmentRuntime {
     return placementId ? (this.byPlacementId.get(placementId) ?? null) : null;
   }
 
+  /** Active contact hazards that can affect a particular actor category. */
+  getActiveHazards(targetKind = "enemy") {
+    if (typeof targetKind !== "string" || !targetKind.trim()) return [];
+    return this.objects.flatMap(instance => {
+      const hazard = instance?.runtimeData?.hazard;
+      if (!hazard || !Array.isArray(hazard.affects) || !hazard.affects.includes(targetKind)) return [];
+      if (instance.isDestroyed || instance.runtimeData.isDestroyed || instance.gameObject?.active === false) return [];
+      if (!Number.isFinite(hazard.damage) || hazard.damage <= 0) return [];
+      return [{ instance, hazard }];
+    });
+  }
+
+  /**
+   * Signed clearance from the nearest active hazard's boundary. Negative values
+   * mean the actor overlaps a hazard; padding represents the actor's radius.
+   */
+  getHazardClearanceAt(x, y, padding = 0, targetKind = "enemy") {
+    if (![x, y, padding].every(Number.isFinite) || padding < 0) return -Infinity;
+    const hazards = this.getActiveHazards(targetKind);
+    if (!hazards.length) return Infinity;
+    let nearest = Infinity;
+    for (const { instance } of hazards) {
+      const dx = x - instance.placement.x;
+      const dy = y - instance.placement.y;
+      const distance = Math.hypot(dx, dy);
+      const support = getEnvironmentalObjectSupportRadius(instance, dx, dy);
+      nearest = Math.min(nearest, distance - support - padding);
+    }
+    return nearest;
+  }
+
+  getHazardClearanceForInstanceAt(instance, x, y, padding = 0) {
+    if (!instance?.placement || ![x, y, padding].every(Number.isFinite) || padding < 0) return -Infinity;
+    const dx = x - instance.placement.x;
+    const dy = y - instance.placement.y;
+    const distance = Math.hypot(dx, dy);
+    const support = getEnvironmentalObjectSupportRadius(instance, dx, dy);
+    return distance - support - padding;
+  }
+
+  getHazardRiskAt(x, y, padding = 0, targetKind = "enemy") {
+    if (![x, y, padding].every(Number.isFinite) || padding < 0) return 0;
+    const point = { x, y };
+    return this.getActiveHazards(targetKind).reduce((risk, { instance, hazard }) => (
+      pointOverlapsEnvironmentalObject(point, padding, instance) ? risk + hazard.damage : risk
+    ), 0);
+  }
+
+  isPositionSafeFromHazards(x, y, padding = 18, targetKind = "enemy", clearance = 0) {
+    if (![x, y, padding, clearance].every(Number.isFinite) || padding < 0 || clearance < 0) return false;
+    return this.getHazardClearanceAt(x, y, padding, targetKind) >= clearance;
+  }
+
   getCoverInstances() {
     return this.objects.filter(instance => {
       const category = instance.definition.category;
@@ -539,15 +592,9 @@ export default class RoomEnvironmentRuntime {
   }
 
   /** True when a player-sized actor can spawn without overlapping solid cover or a damaging player hazard. */
-  isSafeSpawnPosition(x, y, padding = 18) {
+  isSafeSpawnPosition(x, y, padding = 18, targetKind = "player") {
     if (!this.isPositionClear(x, y, padding)) return false;
-    const point = { x, y };
-    return !this.objects.some(instance => {
-      if (instance.gameObject?.active === false || instance.isDestroyed) return false;
-      const hazard = instance.runtimeData.hazard;
-      if (!hazard || hazard.damage <= 0 || !hazard.affects.includes("player")) return false;
-      return pointOverlapsEnvironmentalObject(point, padding, instance);
-    });
+    return this.getHazardRiskAt(x, y, padding, targetKind) <= 0;
   }
 
   findCoverPosition(enemyPosition, playerPosition, { enemyRadius = 18, clearance = 16 } = {}) {
@@ -571,6 +618,7 @@ export default class RoomEnvironmentRuntime {
 
       if (!isPointInsideRoom(this.room, hidePosition.x, hidePosition.y, enemyRadius + 4)) continue;
       if (!this.isPositionClear(hidePosition.x, hidePosition.y, enemyRadius)) continue;
+      if (!this.isPositionSafeFromHazards(hidePosition.x, hidePosition.y, enemyRadius, "enemy", 12)) continue;
       if (!segmentIntersectsEnvironmentalObject(playerPosition, hidePosition, instance)) continue;
       if (!this.hasLineOfSight(enemyPosition, hidePosition)) continue;
 
@@ -614,6 +662,7 @@ export default class RoomEnvironmentRuntime {
 
       if (!isPointInsideRoom(this.room, position.x, position.y, enemyRadius + 4)) continue;
       if (!this.isPositionClear(position.x, position.y, enemyRadius)) continue;
+      if (!this.isPositionSafeFromHazards(position.x, position.y, enemyRadius, "enemy", 12)) continue;
       if (!this.hasLineOfSight(playerPosition, position)) continue;
       if (fromPosition && !this.hasLineOfSight(fromPosition, position)) continue;
 

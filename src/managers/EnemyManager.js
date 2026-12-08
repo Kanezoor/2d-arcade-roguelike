@@ -7,6 +7,7 @@ import { updateCoverCombatAI } from "../ai/CoverCombatAI.js";
 import { updateSkirmisherAI } from "../ai/SkirmisherAI.js";
 import { updateSummonerAI } from "../ai/SummonerAI.js";
 import { updateGuardianAI } from "../ai/GuardianAI.js";
+import { updateEnvironmentalTacticalAI, resolveEnvironmentalTacticalProfile } from "../ai/EnvironmentalTacticalAI.js";
 import { resolveEnemyCounterplayProfileId } from "../combat/EnemyCounterplayProfileRegistry.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
@@ -14,7 +15,10 @@ export function isSpawnPositionClear(scene, x, y, padding = 42) {
   // Prefer the environment runtime's shape-aware collision query. The fallback
   // keeps compatibility with tests and scenes that expose only game objects.
   if (typeof environment?.isPositionClear === "function") {
-    return environment.isPositionClear(x, y, padding);
+    if (!environment.isPositionClear(x, y, padding)) return false;
+    if (typeof environment.isSafeSpawnPosition === "function" &&
+        !environment.isSafeSpawnPosition(x, y, padding, "enemy")) return false;
+    return true;
   }
   const objects = environment?.getGameObjects?.() ?? [];
   return objects.every(object => {
@@ -345,6 +349,11 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
     spawnOptions.counterplayProfileId,
     Boolean(spawnOptions.summoned),
   );
+  config.environmentalTacticsProfileId = spawnOptions.environmentalTacticsProfileId ??
+    resolveEnvironmentalTacticalProfile(enemyType, Boolean(spawnOptions.summoned));
+  config.environmentalTacticsConfig = spawnOptions.environmentalTacticsConfig && typeof spawnOptions.environmentalTacticsConfig === "object"
+    ? { ...spawnOptions.environmentalTacticsConfig }
+    : {};
   return new Enemy(sprite, config, scene);
 }
 
@@ -428,6 +437,12 @@ export function updateEnemies(scene) {
       enemy.kbY = 0;
       return;
     }
+
+    // Environmental awareness gets first movement priority only when an
+    // enemy-affecting hazard is close enough to justify an evasive step.
+    // Committed attacks (charger charge, skirmisher lunge, active burst) are
+    // preserved by the tactical helper.
+    if (updateEnvironmentalTacticalAI(enemy, scene)) return;
 
     if (enemy.behavior === "guardian" && updateGuardianAI(enemy, scene)) {
       return;

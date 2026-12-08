@@ -14,6 +14,11 @@ export default class Enemy {
     this.id = config.id ?? null;
     this.spawnPointId = config.spawnPointId ?? null;
     this.spawnRole = config.spawnRole ?? null;
+    this.environmentalTacticsProfileId = config.environmentalTacticsProfileId ?? "standard";
+    this.environmentalTacticsConfig = config.environmentalTacticsConfig && typeof config.environmentalTacticsConfig === "object"
+      ? { ...config.environmentalTacticsConfig }
+      : {};
+    this.environmentalTacticalState = null;
 
     this.health = config.health;
     this.maxHealth = config.health;
