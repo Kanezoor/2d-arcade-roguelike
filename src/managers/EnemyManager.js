@@ -9,6 +9,7 @@ import { updateSummonerAI } from "../ai/SummonerAI.js";
 import { updateGuardianAI } from "../ai/GuardianAI.js";
 import { updateEnvironmentalTacticalAI, resolveEnvironmentalTacticalProfile } from "../ai/EnvironmentalTacticalAI.js";
 import { resolveEnemyCounterplayProfileId } from "../combat/EnemyCounterplayProfileRegistry.js";
+import { resolveEnemyBurnReactionProfileId } from "../ai/EnemyBurnReactionSystem.js";
 
 export function isSpawnPositionClear(scene, x, y, padding = 42) {
   const environment = scene.roomManager?.roomEnvironment;
@@ -344,6 +345,12 @@ export function spawnEnemy(scene, enemyType = "blue", spawnOptions = {}) {
   config.spawnRole = spawnOptions.role ?? null;
   config.isSummoned = Boolean(spawnOptions.summoned);
   config.summonedBy = spawnOptions.summonedBy ?? null;
+  config.enemyType = enemyType;
+  config.burnReactionProfileId = spawnOptions.burnReactionProfileId ??
+    resolveEnemyBurnReactionProfileId(enemyType, null, Boolean(spawnOptions.summoned));
+  config.burnReactionConfig = spawnOptions.burnReactionConfig && typeof spawnOptions.burnReactionConfig === "object"
+    ? { ...spawnOptions.burnReactionConfig }
+    : {};
   config.counterplayProfileId = resolveEnemyCounterplayProfileId(
     enemyType,
     spawnOptions.counterplayProfileId,
@@ -443,6 +450,8 @@ export function updateEnemies(scene) {
     // Committed attacks (charger charge, skirmisher lunge, active burst) are
     // preserved by the tactical helper.
     if (updateEnvironmentalTacticalAI(enemy, scene)) return;
+
+    if (scene.enemyBurnReactionSystem?.updateEnemy?.(enemy)) return;
 
     if (enemy.behavior === "guardian" && updateGuardianAI(enemy, scene)) {
       return;

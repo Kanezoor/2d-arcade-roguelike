@@ -34,6 +34,13 @@ export default class Enemy {
     this.xp = config.xp ?? 0;
     this.color = config.color;
     this.knockbackResistance = config.knockbackResistance;
+    this.enemyType = config.enemyType ?? "blue";
+    this.burnReactionProfileId = config.burnReactionProfileId ?? "none";
+    this.burnReactionConfig = config.burnReactionConfig && typeof config.burnReactionConfig === "object"
+      ? { ...config.burnReactionConfig }
+      : {};
+    this.burnReactionState = null;
+    this.burnReactionCooldownUntil = 0;
     this.counterplayProfileId = config.counterplayProfileId ?? "standard";
     const counterplay = enemyCounterplayProfileRegistry.resolve(this.counterplayProfileId, {
       damageDefense: config.damageDefense ?? {},

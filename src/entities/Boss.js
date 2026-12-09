@@ -7,6 +7,7 @@ export default class Boss {
 
     this.scene = scene;
     this.sprite = sprite;
+    this.isBoss = true;
     this.displayName = typeof config.displayName === "string" && config.displayName.trim()
       ? config.displayName.trim()
       : (typeof config.name === "string" && config.name.trim() ? config.name.trim() : "BOSS");

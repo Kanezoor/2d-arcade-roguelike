@@ -162,6 +162,16 @@ export default class StatusEffectSystem {
     };
     effects.set(spec.id, entry);
 
+    // Burning reactions trigger only on a fresh ignition. Reapplying Burn to
+    // add intensity or refresh its duration must not repeatedly restart AI.
+    if (spec.id === "burn" && !current) {
+      this.scene?.enemyBurnReactionSystem?.onBurnApplied?.(target, {
+        isNewApplication: true,
+        stacks,
+        source: context.source ?? null,
+      });
+    }
+
     const stunDurationMs = Math.max(0, finite(spec.stunDurationMs, finite(definition.stunDurationMs)));
     if (stunDurationMs > 0) {
       target.statusStunnedUntil = Math.max(finite(target.statusStunnedUntil), now + stunDurationMs * (1 - resistance));
@@ -313,7 +323,22 @@ export default class StatusEffectSystem {
     if (!effects) return false;
     const removed = effects.delete(String(effectId ?? "").toLowerCase());
     if (effects.size === 0) this.targets.delete(target);
+    this.updateTargetIndicator(target, effects, this.now());
     return removed;
+  }
+
+  removeStacks(target, effectId, amount = 1) {
+    const effects = this.getTargetEffects(target);
+    const id = String(effectId ?? "").toLowerCase();
+    const entry = effects?.get(id);
+    if (!entry || !Number.isFinite(entry.stacks)) return { removed: 0, remainingStacks: 0 };
+    const requested = Math.max(1, Math.floor(finite(amount, 1)));
+    const removed = Math.min(entry.stacks, requested);
+    entry.stacks -= removed;
+    if (entry.stacks <= 0) effects.delete(id);
+    if (effects.size === 0) this.targets.delete(target);
+    this.updateTargetIndicator(target, effects, this.now());
+    return { removed, remainingStacks: Math.max(0, entry.stacks) };
   }
 
   updateTargetIndicator(target, effects, now = this.now()) {
@@ -328,6 +353,8 @@ export default class StatusEffectSystem {
     }
 
     const labels = active.map(entry => `${entry.label ?? entry.id}${entry.stacks > 1 ? ` x${entry.stacks}` : ""}`);
+    const reactionLabel = target.burnReactionState?.indicatorLabel;
+    if (reactionLabel) labels.push(reactionLabel);
     const interactions = this.interactionRegistry.getActive(effects, now).map(entry => `✦ ${entry.label}`);
     const text = [...labels, ...interactions].join(" · ");
     if (!target.statusEffectIndicator) {
@@ -352,6 +379,7 @@ export default class StatusEffectSystem {
     const effects = this.getTargetEffects(target);
     if (effects) effects.clear();
     this.targets.delete(target);
+    this.scene?.enemyBurnReactionSystem?.clearTarget?.(target);
     target?.statusEffectIndicator?.destroy?.();
     if (target) {
       target.statusEffectIndicator = null;

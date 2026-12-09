@@ -18,6 +18,7 @@ import TrainingDummyManager from "./testing/TrainingDummyManager.js";
 import { dispatchDeveloperHotkey } from "./input/DeveloperHotkeys.js";
 import StatusEffectSystem from "./combat/statusEffects/StatusEffectSystem.js";
 import FloatingDamageNumberSystem from "./combat/feedback/FloatingDamageNumberSystem.js";
+import EnemyBurnReactionSystem from "./ai/EnemyBurnReactionSystem.js";
 import { resolveEnvironmentalHazardTarget } from "./world/EnvironmentalHazardTarget.js";
 
 export class GameScene extends Phaser.Scene {
@@ -60,6 +61,7 @@ export class GameScene extends Phaser.Scene {
 
     createEnemies(this);
     this.statusEffectSystem = new StatusEffectSystem(this);
+    this.enemyBurnReactionSystem = new EnemyBurnReactionSystem(this);
     this.combatFeedbackSystem = new FloatingDamageNumberSystem(this);
 
     this.player.inventory.addItem(
