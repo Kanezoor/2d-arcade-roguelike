@@ -8,6 +8,7 @@ export default class Boss {
     this.scene = scene;
     this.sprite = sprite;
     this.isBoss = true;
+    this.isDeveloperSpawned = config.isDeveloperSpawned === true;
     this.displayName = typeof config.displayName === "string" && config.displayName.trim()
       ? config.displayName.trim()
       : (typeof config.name === "string" && config.name.trim() ? config.name.trim() : "BOSS");
@@ -274,6 +275,12 @@ export default class Boss {
     this.scene?.statusEffectSystem?.clearTarget?.(this);
 
     this.sprite.destroy();
+
+    if (this.isDeveloperSpawned) {
+      if (this.scene?.roomManager?.boss === this) this.scene.roomManager.boss = null;
+      this.scene?.bosses?.remove?.(this.sprite, false, false);
+      return;
+    }
 
     console.log("Boss defeated!");
 

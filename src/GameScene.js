@@ -15,6 +15,7 @@ import WeaponTestingLab from "./weapons/testing/WeaponTestingLab.js";
 import WorldWeapon from "./items/WorldWeapon.js";
 import { interruptSkirmisherLunge } from "./ai/SkirmisherAI.js";
 import TrainingDummyManager from "./testing/TrainingDummyManager.js";
+import TestLabSpawnManager from "./testing/TestLabSpawnManager.js";
 import { dispatchDeveloperHotkey } from "./input/DeveloperHotkeys.js";
 import StatusEffectSystem from "./combat/statusEffects/StatusEffectSystem.js";
 import FloatingDamageNumberSystem from "./combat/feedback/FloatingDamageNumberSystem.js";
@@ -180,10 +181,12 @@ export class GameScene extends Phaser.Scene {
     this.player.initializeLaserWeaponVariants(this.roomManager.runState);
     this.weaponTestingLab = new WeaponTestingLab(this, this.roomManager.runState);
     this.trainingDummyManager = new TrainingDummyManager(this);
+    this.testLabSpawnManager = new TestLabSpawnManager(this);
     this.projectiles = this.add.group();
     this.input.keyboard.on("keydown", this.handleDeveloperHotkeys, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard.off("keydown", this.handleDeveloperHotkeys, this);
+      this.testLabSpawnManager?.destroy?.();
       this.trainingDummyManager?.destroy?.();
       this.statusEffectSystem?.destroy?.();
       this.combatFeedbackSystem?.destroy?.();

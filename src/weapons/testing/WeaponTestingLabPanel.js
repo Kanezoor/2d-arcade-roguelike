@@ -29,15 +29,24 @@ export default class WeaponTestingLabPanel {
     this.lastRenderedText = "";
     this.panelWidth = 470;
     this.panelHeight = 630;
+    this.activeTab = "weapons";
+    this.spawnCategory = "enemy";
+    this.spawnEnemyType = "blue";
+    this.spawnObstacleType = "wooden_barricade";
+    this.spawnQuantity = 1;
+    this.spawnLayout = "near-player";
+    this.selectedSpawnEntityId = null;
+    this.spawnDropdownControls = {};
+    this.dropdownPageIndices = new Map();
 
     this.container = hudScene.add.container(0, 0).setScrollFactor(0).setDepth(6000);
     this.background = hudScene.add.rectangle(0, 0, this.panelWidth, this.panelHeight, 0x111827, 0.96)
       .setOrigin(0)
       .setStrokeStyle(2, 0x38bdf8, 0.9);
-    this.title = hudScene.add.text(16, 12, "WEAPON TEST LAB  [SHIFT+L]", {
+    this.title = hudScene.add.text(16, 12, "COMBAT TEST LAB  [SHIFT+L]", {
       fontFamily: "sans-serif", fontSize: "18px", color: "#7dd3fc", fontStyle: "bold",
     });
-    this.subtitle = hudScene.add.text(16, 39, "Record damage; Shift+N spawns a dummy, Shift+M clears dummies", {
+    this.subtitle = hudScene.add.text(16, 39, "Weapon analytics, real enemy and obstacle spawning", {
       fontFamily: "sans-serif", fontSize: "10px", color: "#cbd5e1",
     });
 
@@ -122,10 +131,7 @@ export default class WeaponTestingLabPanel {
     }, 0x7f1d1d, 10);
     this.closeButton = this.createButton(230, 598, 224, 22, "CLOSE  [SHIFT+L]", () => this.close(), 0x334155, 10);
 
-    this.container.add([
-      this.background,
-      this.title,
-      this.subtitle,
+    this.weaponContent = hudScene.add.container(0, 0, [
       this.statusText,
       this.spawnDummyButton,
       this.clearDummiesButton,
@@ -145,8 +151,266 @@ export default class WeaponTestingLabPanel {
       this.clearButton,
       this.closeButton,
     ]);
+    this.spawnContent = hudScene.add.container(0, 0);
+    this.dropdownOverlay = hudScene.add.container(0, 0).setDepth(100);
+    this.initSpawnTab();
+    this.weaponsTabButton = this.createButton(258, 10, 92, 26, "WEAPONS", () => this.setActiveTab("weapons"), 0x155e75, 9);
+    this.spawnTabButton = this.createButton(356, 10, 98, 26, "SPAWN", () => this.setActiveTab("spawn"), 0x334155, 9);
+
+    this.container.add([
+      this.background,
+      this.title,
+      this.subtitle,
+      this.weaponsTabButton,
+      this.spawnTabButton,
+      this.weaponContent,
+      this.spawnContent,
+      this.dropdownOverlay,
+    ]);
+    this.setActiveTab("weapons");
     this.container.setVisible(false);
     this.layout();
+  }
+
+  setActiveTab(tab) {
+    this.activeTab = tab === "spawn" ? "spawn" : "weapons";
+    this.weaponContent?.setVisible?.(this.activeTab === "weapons");
+    this.spawnContent?.setVisible?.(this.activeTab === "spawn");
+    this.dropdownOverlay?.removeAll?.(true);
+    this.weaponsTabButton?.list?.[0]?.setFillStyle?.(this.activeTab === "weapons" ? 0x155e75 : 0x334155, 1);
+    this.spawnTabButton?.list?.[0]?.setFillStyle?.(this.activeTab === "spawn" ? 0x155e75 : 0x334155, 1);
+    this.title?.setText?.(this.activeTab === "spawn" ? "COMBAT TEST LAB  /  SPAWN" : "COMBAT TEST LAB  [SHIFT+L]");
+    if (this.activeTab === "spawn") this.refreshSpawnTab();
+  }
+
+  createDropdownControl(id, x, y, width, title, getOptions, getValue, onSelect) {
+    const label = this.hudScene.add.text(x, y, title, {
+      fontFamily: "sans-serif", fontSize: "10px", color: "#94a3b8", fontStyle: "bold",
+    });
+    const button = this.createButton(x, y + 15, width, 27, "", () => {
+      const options = getOptions() ?? [];
+      if (!options.length) return;
+      this.openDropdown(id, x, y + 44, width, options, onSelect);
+    }, 0x334155, 10);
+    const root = this.hudScene.add.container(0, 0, [label, button]);
+    this.spawnContent.add(root);
+    const control = {
+      root,
+      button,
+      setLabel: value => this.setButtonLabel(button, value),
+      getValue,
+      getOptions,
+      onSelect,
+      x,
+      y: y + 44,
+      width,
+    };
+    this.spawnDropdownControls[id] = control;
+    return control;
+  }
+
+  openDropdown(id, x, y, width, options, onSelect) {
+    const pageSize = 12;
+    const hasPages = options.length > pageSize;
+    const pageCount = Math.max(1, Math.ceil(options.length / pageSize));
+    let page = Math.max(0, Math.min(this.dropdownPageIndices.get(id) ?? 0, pageCount - 1));
+    const rowHeight = 23;
+
+    const renderPage = () => {
+      this.dropdownOverlay.removeAll(true);
+      const startIndex = page * pageSize;
+      const visibleOptions = options.slice(startIndex, startIndex + pageSize);
+      const footerHeight = hasPages ? 31 : 8;
+      const menuHeight = visibleOptions.length * rowHeight + footerHeight;
+      const menuY = y + menuHeight > this.panelHeight - 34
+        ? Math.max(58, y - menuHeight - 5)
+        : y;
+      const menuX = Math.max(12, Math.min(x, this.panelWidth - width - 12));
+      const background = this.hudScene.add.rectangle(menuX, menuY, width, menuHeight, 0x0b1220, 0.99)
+        .setOrigin(0)
+        .setStrokeStyle(1, 0x38bdf8, 0.9);
+      this.dropdownOverlay.add(background);
+      visibleOptions.forEach((option, index) => {
+        const value = typeof option === "string" ? option : option.value;
+        const label = typeof option === "string" ? option : option.label;
+        const button = this.createButton(menuX + 4, menuY + 4 + index * rowHeight, width - 8, rowHeight - 1,
+          String(label).slice(0, 48), () => {
+            this.dropdownOverlay.removeAll(true);
+            this.dropdownPageIndices.set(id, page);
+            onSelect(value);
+            this.refreshSpawnTab();
+          }, 0x1e293b, 9);
+        this.dropdownOverlay.add(button);
+      });
+
+      if (hasPages) {
+        const footerY = menuY + 4 + visibleOptions.length * rowHeight;
+        const navWidth = Math.max(76, Math.floor((width - 24) / 2));
+        const previousButton = this.createButton(menuX + 4, footerY, navWidth, 23, "‹ PREVIOUS", () => {
+          page = Math.max(0, page - 1);
+          this.dropdownPageIndices.set(id, page);
+          renderPage();
+        }, page > 0 ? 0x334155 : 0x1f2937, 8);
+        const nextButton = this.createButton(menuX + width - navWidth - 4, footerY, navWidth, 23, "NEXT ›", () => {
+          page = Math.min(pageCount - 1, page + 1);
+          this.dropdownPageIndices.set(id, page);
+          renderPage();
+        }, page < pageCount - 1 ? 0x334155 : 0x1f2937, 8);
+        if (page === 0) previousButton.list?.[0]?.disableInteractive?.();
+        if (page >= pageCount - 1) nextButton.list?.[0]?.disableInteractive?.();
+        this.dropdownOverlay.add([previousButton, nextButton]);
+        const pageLabel = this.hudScene.add.text(menuX + width / 2, footerY + 11, `${page + 1}/${pageCount}`, {
+          fontFamily: "monospace", fontSize: "8px", color: "#cbd5e1", backgroundColor: "#0b1220",
+        }).setOrigin(0.5);
+        this.dropdownOverlay.add(pageLabel);
+      }
+    };
+
+    renderPage();
+  }
+
+  initSpawnTab() {
+    this.spawnHeading = this.hudScene.add.text(16, 67, "SPAWN REAL GAME ENTITIES", {
+      fontFamily: "sans-serif", fontSize: "13px", color: "#7dd3fc", fontStyle: "bold",
+    });
+    this.spawnHint = this.hudScene.add.text(16, 84, "Spawned enemies use normal AI, damage, score and XP rewards.", {
+      fontFamily: "sans-serif", fontSize: "9px", color: "#cbd5e1",
+    });
+    this.spawnContent.add([this.spawnHeading, this.spawnHint]);
+
+    this.createDropdownControl("category", 16, 104, 438, "CATEGORY", () => [
+      { value: "enemy", label: "ENEMIES" },
+      { value: "obstacle", label: "OBSTACLES" },
+    ], () => this.spawnCategory, value => {
+      this.spawnCategory = value;
+      this.spawnQuantity = 1;
+      this.spawnEnemyType = "blue";
+      this.spawnObstacleType = "wooden_barricade";
+      if (this.spawnCategory === "obstacle" && this.spawnLayout === "formation") this.spawnLayout = "near-player";
+      this.refreshSpawnTab();
+    });
+    this.createDropdownControl("type", 16, 164, 438, "ENEMY / OBSTACLE TYPE", () => this.getSpawnTypeOptions(),
+      () => this.spawnCategory === "enemy" ? this.spawnEnemyType : this.spawnObstacleType,
+      value => {
+        if (this.spawnCategory === "enemy") this.spawnEnemyType = value;
+        else this.spawnObstacleType = value;
+      });
+    this.createDropdownControl("quantity", 16, 224, 210, "QUANTITY", () => {
+      if (this.spawnCategory === "obstacle" || this.spawnEnemyType === "boss") {
+        return [{ value: 1, label: "1 (SINGLE ENTITY)" }];
+      }
+      return [1, 3, 5, 10].map(value => ({ value, label: String(value) }));
+    },
+      () => this.spawnCategory === "enemy" && this.spawnEnemyType !== "boss" ? this.spawnQuantity : 1,
+      value => { this.spawnQuantity = value; });
+    this.createDropdownControl("layout", 242, 224, 212, "PLACEMENT", () => this.spawnCategory === "enemy" ? [
+      { value: "near-player", label: "NEAR PLAYER" },
+      { value: "formation", label: "WIDE FORMATION" },
+      { value: "at-cursor", label: "AT CURSOR" },
+    ] : [
+      { value: "near-player", label: "NEAR PLAYER" },
+      { value: "at-cursor", label: "AT CURSOR" },
+    ], () => this.spawnLayout, value => { this.spawnLayout = value; });
+
+    this.spawnButton = this.createButton(16, 284, 438, 30, "SPAWN SELECTED ENTITY", () => this.spawnSelected(), 0x155e75, 11);
+    this.spawnResultText = this.hudScene.add.text(16, 320, "No test entities spawned in this room.", {
+      fontFamily: "monospace", fontSize: "10px", color: "#cbd5e1", lineSpacing: 3,
+      wordWrap: { width: this.panelWidth - 32 },
+    });
+    this.spawnContent.add(this.spawnResultText);
+
+    this.selectedEntityLabel = this.hudScene.add.text(16, 380, "CURRENT TEST ENTITIES", {
+      fontFamily: "sans-serif", fontSize: "11px", color: "#7dd3fc", fontStyle: "bold",
+    });
+    this.spawnContent.add(this.selectedEntityLabel);
+    this.createDropdownControl("selected", 16, 397, 438, "SELECTED ENTITY", () => this.getSelectableTestEntities(),
+      () => this.selectedSpawnEntityId,
+      value => { this.selectedSpawnEntityId = value; });
+
+    this.removeSelectedButton = this.createButton(16, 458, 210, 26, "REMOVE SELECTED", () => {
+      const removed = this.gameScene?.testLabSpawnManager?.remove?.(this.selectedSpawnEntityId);
+      this.notice = removed ? "Selected test entity removed." : "Select a live test entity first.";
+      this.refreshSpawnTab();
+    }, 0x7f1d1d, 9);
+    this.removeAllTestButton = this.createButton(230, 458, 224, 26, "REMOVE ALL TEST ENTITIES", () => {
+      const removed = this.gameScene?.testLabSpawnManager?.removeAll?.() ?? 0;
+      this.selectedSpawnEntityId = null;
+      this.notice = `Removed ${removed} test entity/entities.`;
+      this.refreshSpawnTab();
+    }, 0x7f1d1d, 9);
+    this.spawnedListText = this.hudScene.add.text(16, 495, "", {
+      fontFamily: "monospace", fontSize: "9px", color: "#94a3b8", lineSpacing: 3,
+      wordWrap: { width: this.panelWidth - 32 },
+    });
+    this.spawnContent.add([this.removeSelectedButton, this.removeAllTestButton, this.spawnedListText]);
+    this.spawnCloseButton = this.createButton(230, 598, 224, 22, "CLOSE  [SHIFT+L]", () => this.close(), 0x334155, 10);
+    this.spawnContent.add(this.spawnCloseButton);
+  }
+
+  getSpawnTypeOptions() {
+    const manager = this.gameScene?.testLabSpawnManager;
+    return this.spawnCategory === "enemy"
+      ? (manager?.getEnemyTypes?.() ?? []).map(item => ({ value: item.id, label: item.label }))
+      : (manager?.getObstacleTypes?.() ?? []).map(item => ({ value: item.id, label: item.label }));
+  }
+
+  getSelectableTestEntities() {
+    return (this.gameScene?.testLabSpawnManager?.getEntries?.() ?? []).map(entry => ({
+      value: entry.id,
+      label: `${entry.kind.toUpperCase()}: ${entry.label}${entry.destroyed ? " (DESTROYED)" : ""}`,
+    }));
+  }
+
+  spawnSelected() {
+    const manager = this.gameScene?.testLabSpawnManager;
+    const typeId = this.spawnCategory === "enemy" ? this.spawnEnemyType : this.spawnObstacleType;
+    const selectedLayout = this.spawnCategory === "obstacle" && this.spawnLayout === "formation"
+      ? "near-player"
+      : this.spawnLayout;
+    const result = manager?.spawn?.(this.spawnCategory, typeId, {
+      quantity: this.spawnCategory === "enemy" ? this.spawnQuantity : 1,
+      layout: selectedLayout,
+    });
+    if (!result?.ok) {
+      this.notice = result?.reason ?? "Unable to spawn the selected test entity.";
+    } else {
+      this.selectedSpawnEntityId = result.entries?.[0]?.id ?? this.selectedSpawnEntityId;
+      const failed = result.failedCount ? `; ${result.failedCount} could not be placed` : "";
+      this.notice = `Spawned ${result.spawnedCount} ${this.spawnCategory === "enemy" ? "enemy/enemies" : "obstacle"}${failed}. Normal enemy rewards remain enabled.`;
+    }
+    this.refreshSpawnTab();
+  }
+
+  refreshSpawnTab() {
+    const category = this.spawnCategory === "enemy" ? "ENEMIES" : "OBSTACLES";
+    const selectedType = this.getSpawnTypeOptions().find(option => option.value ===
+      (this.spawnCategory === "enemy" ? this.spawnEnemyType : this.spawnObstacleType));
+    this.spawnDropdownControls.category?.setLabel(`CATEGORY: ${category}`);
+    this.spawnDropdownControls.type?.setLabel(`TYPE: ${selectedType?.label ?? "SELECT TYPE"}`);
+    const singleEntity = this.spawnCategory === "obstacle" || this.spawnEnemyType === "boss";
+    this.spawnDropdownControls.quantity?.setLabel(`QUANTITY: ${singleEntity ? 1 : this.spawnQuantity}`);
+    const placementLabel = this.spawnLayout === "formation" ? "WIDE FORMATION"
+      : this.spawnLayout === "at-cursor" ? "AT CURSOR" : "NEAR PLAYER";
+    this.spawnDropdownControls.layout?.setLabel(`PLACEMENT: ${placementLabel}`);
+
+    const entries = this.gameScene?.testLabSpawnManager?.getEntries?.() ?? [];
+    if (!entries.some(entry => entry.id === this.selectedSpawnEntityId)) {
+      this.selectedSpawnEntityId = entries[0]?.id ?? null;
+    }
+    const selected = entries.find(entry => entry.id === this.selectedSpawnEntityId);
+    this.spawnDropdownControls.selected?.setLabel(selected
+      ? `SELECTED: ${selected.kind.toUpperCase()} / ${selected.label}`
+      : "SELECTED: NONE");
+    const visibleEntries = entries.slice(-6);
+    const hiddenCount = entries.length - visibleEntries.length;
+    const summary = entries.length
+      ? [
+          ...(hiddenCount > 0 ? [`+ ${hiddenCount} earlier test entity/entities`] : []),
+          ...visibleEntries.map(entry => `${entry.id} · ${entry.kind.toUpperCase()} · ${entry.label}${entry.destroyed ? " · DESTROYED" : ""}`),
+        ].join("\n")
+      : "No test entities spawned in this room.";
+    this.spawnedListText?.setText?.(summary);
+    this.spawnResultText?.setText?.(`${entries.length} active test entity/entities. ${this.notice ?? "Spawned enemies use normal score and XP rewards."}`);
   }
 
   testStatusEffect(effectId) {
@@ -292,6 +556,7 @@ export default class WeaponTestingLabPanel {
       this.reportsText.setText(recent);
       this.lastRenderedText = combined;
     }
+    if (this.activeTab === "spawn") this.refreshSpawnTab();
   }
 
   update() { this.refresh(false); }

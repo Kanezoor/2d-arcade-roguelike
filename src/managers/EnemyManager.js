@@ -411,9 +411,19 @@ function spawnSummonedMinion(scene, summoner, position, waveIndex, index) {
 export function updateEnemies(scene) {
 
   const sprites = scene.enemies.getChildren();
+  // Cleared rooms normally leave the encounter AI dormant. Developer-spawned
+  // test enemies are an explicit exception so the Combat Test Lab still works
+  // after the procedural encounter has been defeated.
+  const encounterActive = !scene.roomManager || scene.roomManager.isEncounterActive !== false;
+  const updateableSprites = encounterActive
+    ? sprites
+    : sprites.filter(sprite => sprite?.enemy?.isDeveloperSpawned === true);
+  if (!encounterActive) {
+    sprites.filter(sprite => !updateableSprites.includes(sprite)).forEach(sprite => sprite.setVelocity(0, 0));
+  }
   // Protection is recalculated by living Guardians every frame. Reset first so
   // allies immediately lose the benefit when a Guardian dies or moves away.
-  sprites.forEach(sprite => {
+  updateableSprites.forEach(sprite => {
     const ally = sprite?.enemy;
     if (!ally) return;
     ally.damageTakenMultiplier = 1;
@@ -421,13 +431,8 @@ export function updateEnemies(scene) {
   });
 
   // Enemies in a vestibule encounter remain dormant until the player crosses
-  // the inner threshold. Keep their physics bodies stationary while dormant.
-  if (scene.roomManager && !scene.roomManager.isEncounterActive) {
-    sprites.forEach(sprite => sprite.setVelocity(0, 0));
-    return;
-  }
-
-  sprites.forEach(sprite => {
+  // the inner threshold. Developer-spawned test enemies remain fully simulated.
+  updateableSprites.forEach(sprite => {
 
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;

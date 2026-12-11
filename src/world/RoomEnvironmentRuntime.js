@@ -100,7 +100,7 @@ export default class RoomEnvironmentRuntime {
   }
 
   persistInstanceState(instance) {
-    if (!instance.definition.destructible || !this.roomState?.setEnvironmentalObjectState) return;
+    if (instance?.isTemporary || !instance.definition.destructible || !this.roomState?.setEnvironmentalObjectState) return;
     this.roomState.setEnvironmentalObjectState(instance.placement.id, {
       definitionId: instance.definition.id,
       health: instance.health,
@@ -148,7 +148,7 @@ export default class RoomEnvironmentRuntime {
   }
 
   persistElementalEffects(instance) {
-    if (!instance || !this.roomState?.setEnvironmentalObjectEffects) return;
+    if (!instance || instance.isTemporary || !this.roomState?.setEnvironmentalObjectEffects) return;
     const now = this.clockNow;
     const source = instance.elementalEffects ?? {};
     const effects = {};
@@ -359,7 +359,7 @@ export default class RoomEnvironmentRuntime {
     return layer;
   }
 
-  createPlacement(placement) {
+  createPlacement(placement, { temporary = false } = {}) {
     if (!isValidPlacement(placement)) {
       this.onWarning(`Skipping invalid environmental placement in room "${this.room.id}".`);
       return null;
@@ -375,7 +375,8 @@ export default class RoomEnvironmentRuntime {
       return null;
     }
 
-    const saved = this.readSavedState(placement, definition);
+    const isTemporary = temporary === true || placement.isTemporary === true;
+    const saved = isTemporary ? null : this.readSavedState(placement, definition);
     const destructible = definition.destructible;
     const maxHealth = destructible ? definition.structure.maxIntegrity : null;
     const layerHealth = destructible
@@ -463,7 +464,8 @@ export default class RoomEnvironmentRuntime {
       layerHealth: [...layerHealth],
       activeLayerIndex: -1,
       isDestroyed,
-      elementalEffects: this.restoreElementalEffects(placement.id),
+      isTemporary,
+      elementalEffects: isTemporary ? {} : this.restoreElementalEffects(placement.id),
       reactionMarker: null,
       identityMarker: null,
       damageFeedbackEvents: [],
@@ -487,6 +489,65 @@ export default class RoomEnvironmentRuntime {
     this.byPlacementId.set(placement.id, instance);
     this.refreshElementalState(instance, { persist: false });
     return instance;
+  }
+
+  /** Adds a room-local developer object using the same runtime/material/reaction pipeline as authored objects. */
+  createTemporaryPlacement(definitionId, x, y, { width = 64, height = 64, rotation = 0 } = {}) {
+    if (this.isDestroyed || !this.registry.has(definitionId) || ![x, y, width, height, rotation].every(Number.isFinite) || width <= 0 || height <= 0) {
+      return { ok: false, reason: "invalid-placement" };
+    }
+    const id = `test-object-${this.nextTemporaryId = (this.nextTemporaryId ?? 0) + 1}`;
+    const instance = this.createPlacement({
+      id,
+      definitionId,
+      x,
+      y,
+      width,
+      height,
+      rotation,
+      isTemporary: true,
+    }, { temporary: true });
+    if (!instance) return { ok: false, reason: "placement-rejected" };
+    return { ok: true, instance, placementId: id };
+  }
+
+  getTemporaryObjects() {
+    return this.objects.filter(instance => instance?.isTemporary && instance.gameObject?.active !== false);
+  }
+
+  removeTemporaryObject(target) {
+    const instance = typeof target === "string"
+      ? this.byPlacementId.get(target)
+      : (target?.isTemporary ? target : this.getInstance(target));
+    if (!instance?.isTemporary) return false;
+    instance.isDestroyed = true;
+    instance.elementalEffects = {};
+    instance.reactionMarker?.destroy?.();
+    instance.identityMarker?.destroy?.();
+    instance.gameObject?.destroy?.();
+    this.byPlacementId.delete(instance.placement.id);
+    this.objects = this.objects.filter(candidate => candidate !== instance);
+    return true;
+  }
+
+  removeAllTemporaryObjects() {
+    const temporary = this.getTemporaryObjects();
+    temporary.forEach(instance => this.removeTemporaryObject(instance));
+    return temporary.length;
+  }
+
+  canPlaceTemporaryObject(definitionId, x, y, width, height) {
+    const definition = this.registry.get(definitionId);
+    if (!definition || ![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return false;
+    const padding = Math.max(width, height) / 2 + 5;
+    if (!isPointInsideRoom(this.room, x, y, padding)) return false;
+    const point = { x, y };
+    const isSolid = definition.collision.mode === "solid" && definition.collision.blocksMovement;
+    if (!isSolid) return true;
+    return !this.objects.some(instance => {
+      if (!instance || instance.isDestroyed || instance.gameObject?.active === false || !instance.runtimeData.blocksMovement) return false;
+      return pointOverlapsEnvironmentalObject(point, padding, instance);
+    });
   }
 
   getGameObjects() {

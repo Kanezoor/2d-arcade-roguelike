@@ -155,6 +155,7 @@ export default class RoomManager {
   }
 
   startNextRoom() {
+    this.scene.testLabSpawnManager?.clearAll?.({ reason: "room-transition" });
     this.scene.statusEffectSystem?.clearAll?.();
 
     this.isRoomCleared = false;
@@ -203,7 +204,8 @@ export default class RoomManager {
   }
 
   loadRoom(roomId, entryDirection = null) {
-    // Developer-only training dummies are room-local test targets, not run content.
+    // Developer-only test entities and training dummies are room-local.
+    this.scene.testLabSpawnManager?.clearAll?.({ reason: "room-transition" });
     this.scene.trainingDummyManager?.clearAll?.();
     this.scene.statusEffectSystem?.clearAll?.();
     const room = this.floor.getRoomDefinition(roomId);
@@ -820,9 +822,10 @@ export default class RoomManager {
 
   createRoomEnvironment(room = this.currentRoomData, roomState = this.floor?.getRoomState(room?.id)) {
     this.clearRoomEnvironment();
-    if (!room?.roomLayout?.placements?.length) return null;
+    if (!room) return null;
 
-    const report = room.validateRoomLayout?.();
+    const hasPlacements = Boolean(room.roomLayout?.placements?.length);
+    const report = hasPlacements ? room.validateRoomLayout?.() : null;
     if (report && !report.valid) {
       console.warn(`Skipping invalid room environment for "${room.id}":`, report.errors);
       return null;
@@ -919,7 +922,11 @@ export default class RoomManager {
       return;
     }
 
-    const activeEnemies = this.scene.enemies.countActive(true);
+    // Developer-spawned test actors still use normal score/XP rewards, but
+    // must not hold the authored room encounter open or block its exit.
+    const activeEnemies = (this.scene.enemies?.getChildren?.() ?? [])
+      .filter(sprite => sprite?.active !== false && sprite.enemy && sprite.enemy.isDeveloperSpawned !== true)
+      .length;
 
     if (activeEnemies === 0) {
       this.completeRoom();
