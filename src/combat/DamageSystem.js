@@ -279,10 +279,14 @@ export default class DamageSystem {
     const healthDelta = beforeHealth !== null && afterHealth !== null
       ? Math.max(0, beforeHealth - afterHealth)
       : 0;
-    const reportedDamage = Number.isFinite(targetResult?.appliedDamage)
-      ? Math.max(0, targetResult.appliedDamage)
-      : 0;
-    const appliedDamage = beforeHealth !== null ? healthDelta : reportedDamage;
+    const hasReportedDamage = Number.isFinite(targetResult?.appliedDamage);
+    const reportedDamage = hasReportedDamage ? Math.max(0, targetResult.appliedDamage) : 0;
+    // Some developer test targets (Immortal mode) deliberately preserve HP
+    // while still accepting hits. Their explicit appliedDamage value must
+    // take precedence over a zero before/after health delta.
+    const appliedDamage = hasReportedDamage
+      ? reportedDamage
+      : (beforeHealth !== null ? healthDelta : reportedDamage);
     context.appliedDamage = appliedDamage;
     // The target must still have accepted the direct hit. Poise is deliberately
     // independent of the HP damage amount, but stale/destroyed targets and

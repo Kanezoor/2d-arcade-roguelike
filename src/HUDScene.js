@@ -54,6 +54,11 @@ export default class HUDScene extends Phaser.Scene {
     this.weaponTestingLabPanel?.toggle?.();
   }
 
+  spawnSelectedTestEntity() {
+    if (this.isLevelUpOpen || this.isInventoryOpen) return false;
+    return this.weaponTestingLabPanel?.spawnSelectedFromHotkey?.() ?? false;
+  }
+
   handleResize() {
     layoutUI(this);
     this.weaponTestingLabPanel?.layout?.();

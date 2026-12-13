@@ -288,6 +288,7 @@ export class GameScene extends Phaser.Scene {
       toggleWeaponTestingLab: () => this.hudScene?.toggleWeaponTestingLab?.(),
       spawnTrainingDummy: () => this.spawnTrainingDummyAtPointer(),
       clearTrainingDummies: () => this.clearTrainingDummies(),
+      spawnSelectedTestEntity: () => this.hudScene?.spawnSelectedTestEntity?.(),
     });
   }
 

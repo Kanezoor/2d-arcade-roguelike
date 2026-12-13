@@ -9,6 +9,8 @@ export default class Boss {
     this.sprite = sprite;
     this.isBoss = true;
     this.isDeveloperSpawned = config.isDeveloperSpawned === true;
+    this.testBehaviorMode = "full-ai";
+    this.testHealthMode = "normal";
     this.displayName = typeof config.displayName === "string" && config.displayName.trim()
       ? config.displayName.trim()
       : (typeof config.name === "string" && config.name.trim() ? config.name.trim() : "BOSS");
@@ -65,6 +67,27 @@ export default class Boss {
     
   }
 
+  setTestBehaviorMode(mode) {
+    const validModes = ["full-ai", "passive-target", "stationary-attacker", "immobile-ai"];
+    if (!this.isDeveloperSpawned || !validModes.includes(mode)) return false;
+    this.testBehaviorMode = mode;
+    this.sprite?.setVelocity?.(0, 0);
+    return true;
+  }
+
+  setTestHealthMode(mode) {
+    if (!this.isDeveloperSpawned || !["normal", "immortal"].includes(mode)) return false;
+    this.testHealthMode = mode;
+    this.testImmortalDamageTaken = 0;
+    if (mode === "immortal") {
+      this.health = this.maxHealth;
+      this.testImmortalStartingHealth = this.health;
+    } else {
+      this.testImmortalStartingHealth = null;
+    }
+    return true;
+  }
+
   get maxPoise() {
     return this.hasPoise ? (this.poiseState?.maxPoise ?? 0) : 0;
   }
@@ -118,6 +141,10 @@ export default class Boss {
       return;
     }
     if (this.scene?.statusEffectSystem?.isStunned?.(this)) {
+      this.sprite?.setVelocity?.(0, 0);
+      return;
+    }
+    if (this.isDeveloperSpawned && this.testBehaviorMode === "passive-target") {
       this.sprite?.setVelocity?.(0, 0);
       return;
     }
@@ -179,23 +206,30 @@ export default class Boss {
   }
 
   takeDamage(context) {
+    if (this.isDead || !this.sprite?.active) return false;
 
-    if (this.isDead) return;
-
-    const effectiveDamage = Number.isFinite(context.finalDamage)
+    const effectiveDamage = Math.max(0, Number.isFinite(context.finalDamage)
       ? context.finalDamage
-      : context.baseDamage;
-    this.health -= effectiveDamage;
+      : context.baseDamage);
+    const immortalTestActor = this.isDeveloperSpawned && this.testHealthMode === "immortal";
+    if (immortalTestActor) {
+      this.testImmortalDamageTaken = Math.max(0, Number(this.testImmortalDamageTaken) || 0) + effectiveDamage;
+      const startingHealth = Number.isFinite(this.testImmortalStartingHealth)
+        ? this.testImmortalStartingHealth : this.health;
+      if (startingHealth - this.testImmortalDamageTaken <= this.maxHealth / 2) this.phase = 2;
+      // Return the accepted hit amount without reducing HP or entering death.
+      return { appliedDamage: effectiveDamage, immortal: true };
+    }
 
+    this.health -= effectiveDamage;
     if (this.health <= 0) {
       this.health = 0;
       this.die();
-      return;
+      return true;
     }
 
-    if (this.health <= this.maxHealth / 2) {
-      this.phase = 2;
-    }
+    if (this.health <= this.maxHealth / 2) this.phase = 2;
+    return true;
   }
 
   fireCone() {

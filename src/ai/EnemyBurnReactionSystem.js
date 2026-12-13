@@ -160,6 +160,7 @@ export default class EnemyBurnReactionSystem {
 
   onBurnApplied(target, { isNewApplication = false } = {}) {
     if (!isNewApplication || !isAliveEnemy(target) || isCommittedAttack(target)) return false;
+    if (target.isDeveloperSpawned && ["passive-target", "stationary-attacker"].includes(target.testBehaviorMode)) return false;
     const now = this.now();
     if (finite(target.burnReactionCooldownUntil) > now) return false;
 

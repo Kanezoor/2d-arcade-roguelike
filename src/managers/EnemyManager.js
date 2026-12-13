@@ -408,8 +408,111 @@ function spawnSummonedMinion(scene, summoner, position, waveIndex, index) {
   return minion;
 }
 
-export function updateEnemies(scene) {
+function stopTestActorMovement(enemy, sprite) {
+  sprite?.setVelocity?.(0, 0);
+  if (Number.isFinite(enemy?.kbX)) enemy.kbX = 0;
+  if (Number.isFinite(enemy?.kbY)) enemy.kbY = 0;
+}
 
+function updateEnemyBehaviorAI(scene, sprite, enemy, { allowReactiveResponses = true } = {}) {
+  // Environmental awareness and Burn reactions are distinct from the enemy's
+  // attack/ability AI. Stationary Attacker suppresses these movement-oriented
+  // responses, while Immobile AI continues to process them without moving.
+  if (allowReactiveResponses && updateEnvironmentalTacticalAI(enemy, scene)) return;
+  if (allowReactiveResponses && scene.enemyBurnReactionSystem?.updateEnemy?.(enemy)) return;
+
+  if (enemy.behavior === "guardian" && updateGuardianAI(enemy, scene)) {
+    return;
+  }
+
+  if (enemy.behavior === "summoner" && updateSummonerAI(
+    enemy,
+    scene,
+    (summoner, position, waveIndex, index) => spawnSummonedMinion(
+      scene, summoner, position, waveIndex, index,
+    ),
+  )) {
+    return;
+  }
+
+  if (enemy.behavior === "skirmisher" && updateSkirmisherAI(enemy, scene)) {
+    return;
+  }
+
+  // Only explicitly configured ranged archetypes use cover. If no suitable
+  // cover exists, the helper returns false and the legacy AI remains active.
+  if (enemy.usesCover && updateCoverCombatAI(enemy, scene)) {
+    return;
+  }
+
+  if (enemy.behavior === 'charger') {
+    enemy.updateCharger();
+    return;
+  }
+  if (enemy.state === 'burst') {
+    enemy.updateBurst();
+    return;
+  }
+
+  if (enemy.state === 'reposition') {
+    enemy.updateReposition();
+    return;
+  }
+
+  if (enemy.state === 'kite') {
+    const distance = Phaser.Math.Distance.Between(
+      sprite.x,
+      sprite.y,
+      scene.player.sprite.x,
+      scene.player.sprite.y
+    );
+
+    const angle = Phaser.Math.Angle.Between(
+      sprite.x,
+      sprite.y,
+      scene.player.sprite.x,
+      scene.player.sprite.y
+    );
+
+    if (distance > enemy.preferredDistance + 30) {
+      sprite.setVelocity(
+        Math.cos(angle) * enemy.speed,
+        Math.sin(angle) * enemy.speed,
+      );
+    } else if (distance < enemy.preferredDistance - 30) {
+      sprite.setVelocity(
+        -Math.cos(angle) * enemy.speed,
+        -Math.sin(angle) * enemy.speed,
+      );
+    } else {
+      sprite.setVelocity(0, 0);
+
+      if (
+        scene.time.now - enemy.lastBurst >= enemy.burstCooldown
+      ) {
+        enemy.startBurst();
+      }
+    }
+    return;
+  }
+
+  const angle = Phaser.Math.Angle.Between(
+    sprite.x,
+    sprite.y,
+    scene.player.sprite.x,
+    scene.player.sprite.y
+  );
+
+  sprite.setVelocity(
+    Math.cos(angle) * enemy.speed + enemy.kbX,
+    Math.sin(angle) * enemy.speed + enemy.kbY
+  );
+
+  enemy.kbX *= 0.85;
+  enemy.kbY *= 0.85;
+}
+
+export function updateEnemies(scene) {
   const sprites = scene.enemies.getChildren();
   // Cleared rooms normally leave the encounter AI dormant. Developer-spawned
   // test enemies are an explicit exception so the Combat Test Lab still works
@@ -421,6 +524,7 @@ export function updateEnemies(scene) {
   if (!encounterActive) {
     sprites.filter(sprite => !updateableSprites.includes(sprite)).forEach(sprite => sprite.setVelocity(0, 0));
   }
+
   // Protection is recalculated by living Guardians every frame. Reset first so
   // allies immediately lose the benefit when a Guardian dies or moves away.
   updateableSprites.forEach(sprite => {
@@ -430,127 +534,38 @@ export function updateEnemies(scene) {
     ally.protectedByGuardianId = null;
   });
 
-  // Enemies in a vestibule encounter remain dormant until the player crosses
-  // the inner threshold. Developer-spawned test enemies remain fully simulated.
+  // Test behavior/health controls are read only for developer-spawned actors.
+  // Production enemies retain the exact normal AI and lethal-damage behavior.
   updateableSprites.forEach(sprite => {
-
     const enemy = sprite.enemy;
     if (!enemy || enemy.isDead || sprite.active === false) return;
+
     enemy.updatePoise?.(scene.game?.loop?.delta ?? 0);
     if (enemy.isPoiseBroken) {
-      sprite.setVelocity(0, 0);
-      enemy.kbX = 0;
-      enemy.kbY = 0;
+      stopTestActorMovement(enemy, sprite);
       return;
     }
     if (scene.statusEffectSystem?.isStunned?.(enemy)) {
-      sprite.setVelocity(0, 0);
-      enemy.kbX = 0;
-      enemy.kbY = 0;
+      stopTestActorMovement(enemy, sprite);
       return;
     }
 
-    // Environmental awareness gets first movement priority only when an
-    // enemy-affecting hazard is close enough to justify an evasive step.
-    // Committed attacks (charger charge, skirmisher lunge, active burst) are
-    // preserved by the tactical helper.
-    if (updateEnvironmentalTacticalAI(enemy, scene)) return;
+    const testMode = enemy.isDeveloperSpawned === true
+      ? enemy.testBehaviorMode ?? "full-ai"
+      : "full-ai";
 
-    if (scene.enemyBurnReactionSystem?.updateEnemy?.(enemy)) return;
-
-    if (enemy.behavior === "guardian" && updateGuardianAI(enemy, scene)) {
+    if (testMode === "passive-target") {
+      stopTestActorMovement(enemy, sprite);
       return;
     }
 
-    if (enemy.behavior === "summoner" && updateSummonerAI(
-      enemy,
-      scene,
-      (summoner, position, waveIndex, index) => spawnSummonedMinion(
-        scene, summoner, position, waveIndex, index,
-      ),
-    )) {
-      return;
+    updateEnemyBehaviorAI(scene, sprite, enemy, {
+      allowReactiveResponses: testMode !== "stationary-attacker",
+    });
+
+    if (testMode === "stationary-attacker" || testMode === "immobile-ai") {
+      stopTestActorMovement(enemy, sprite);
     }
-
-    if (enemy.behavior === "skirmisher" && updateSkirmisherAI(enemy, scene)) {
-      return;
-    }
-
-    // Only explicitly configured ranged archetypes use cover. If no suitable
-    // cover exists, the helper returns false and the legacy AI remains active.
-    if (enemy.usesCover && updateCoverCombatAI(enemy, scene)) {
-      return;
-    }
-
-    if (enemy.behavior === 'charger') {
-      enemy.updateCharger();
-      return;
-    }
-    if (enemy.state === 'burst') {
-      enemy.updateBurst();
-      return;
-    }
-
-    if (enemy.state === 'reposition') {
-      enemy.updateReposition();
-      return;
-    }
-
-    if (enemy.state === 'kite') {
-      const distance = Phaser.Math.Distance.Between(
-        sprite.x,
-        sprite.y,
-        scene.player.sprite.x,
-        scene.player.sprite.y
-      );
-
-      const angle = Phaser.Math.Angle.Between(
-        sprite.x,
-        sprite.y,
-        scene.player.sprite.x,
-        scene.player.sprite.y
-      );
-
-      if (distance > enemy.preferredDistance + 30) {
-        sprite.setVelocity(
-          Math.cos(angle) * enemy.speed,
-          Math.sin(angle) * enemy.speed,
-        );
-      } else if (distance < enemy.preferredDistance - 30) {
-        sprite.setVelocity(
-          -Math.cos(angle) * enemy.speed,
-          -Math.sin(angle) * enemy.speed,
-        );
-      } else {
-        sprite.setVelocity(0, 0);
-
-        if (
-          scene.time.now - enemy.lastBurst >= enemy.burstCooldown
-        ) {
-          enemy.startBurst();
-        }
-      }
-      return;
-    }
-
-
-    const angle = Phaser.Math.Angle.Between(
-      sprite.x,
-      sprite.y,
-      scene.player.sprite.x,
-      scene.player.sprite.y
-    );
-
-    sprite.setVelocity(
-      Math.cos(angle) * enemy.speed +
-      enemy.kbX,
-      Math.sin(angle) * enemy.speed +
-      enemy.kbY
-    );
-
-    enemy.kbX *= 0.85;
-    enemy.kbY *= 0.85;
-
   });
 }
 

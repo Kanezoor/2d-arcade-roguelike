@@ -120,6 +120,53 @@ assert.ok(spawnedEnemies.entries.every(entry => entry.entity.score > 0 && entry.
 assert.ok(spawnedEnemies.entries.every(entry => entry.entity.id === null),
   "test enemies do not enter the saved authored room-defeat list");
 
+// Test actors expose independent behavior and health controls through the spawn manager.
+const controlledEntry = spawnedEnemies.entries[2];
+assert.deepEqual(manager.getActorControlState(controlledEntry.id), {
+  id: controlledEntry.id,
+  kind: "enemy",
+  behaviorMode: "full-ai",
+  healthMode: "normal",
+  health: controlledEntry.entity.health,
+  maxHealth: controlledEntry.entity.maxHealth,
+});
+assert.equal(manager.setActorBehaviorMode(controlledEntry.id, "passive-target").ok, true);
+assert.equal(controlledEntry.entity.testBehaviorMode, "passive-target");
+assert.equal(controlledEntry.sprite.velocityX ?? 0, 0, "switching to Passive Target immediately stops horizontal movement");
+assert.equal(controlledEntry.sprite.velocityY ?? 0, 0, "switching to Passive Target immediately stops vertical movement");
+assert.equal(manager.setActorBehaviorMode(controlledEntry.id, "immobile-ai").ok, true);
+assert.equal(controlledEntry.entity.testBehaviorMode, "immobile-ai");
+assert.equal(manager.setActorBehaviorMode(controlledEntry.id, "invalid-mode").ok, false);
+assert.equal(manager.setActorHealthMode(controlledEntry.id, "immortal").ok, true);
+assert.equal(controlledEntry.entity.testHealthMode, "immortal");
+assert.equal(manager.setActorHealthMode(controlledEntry.id, "invalid-mode").ok, false);
+
+
+// Behavior and health can now be chosen before enemies are spawned.
+const preconfiguredSpawn = manager.spawn("enemy", "ranged", {
+  quantity: 2,
+  layout: "formation",
+  behaviorMode: "stationary-attacker",
+  healthMode: "immortal",
+});
+assert.equal(preconfiguredSpawn.ok, true);
+assert.ok(preconfiguredSpawn.entries.every(entry => entry.entity.testBehaviorMode === "stationary-attacker"),
+  "spawned ranged actors receive the selected behavior before first update");
+assert.ok(preconfiguredSpawn.entries.every(entry => entry.entity.testHealthMode === "immortal" && entry.entity.health === entry.entity.maxHealth),
+  "spawned actors receive Immortal health and start at full HP");
+
+const allBehaviorResult = manager.setActorBehaviorModeAll("immobile-ai");
+assert.equal(allBehaviorResult.count, 5, "Select All applies behavior to every current test enemy/boss");
+assert.ok(manager.getActorEntries().every(entry => entry.behaviorMode === "immobile-ai"));
+assert.equal(manager.setActorBehaviorModeAll("full-ai").count, 5);
+const allHealthResult = manager.setActorHealthModeAll("immortal");
+assert.equal(allHealthResult.count, 5);
+assert.ok(manager.getActorEntries().every(entry => entry.healthMode === "immortal"));
+const normalHealthResult = manager.setActorHealthModeAll("normal");
+assert.equal(normalHealthResult.count, 5);
+assert.ok(manager.getActorEntries().every(entry => entry.healthMode === "normal"),
+  "group health mode can be returned to Normal before reward-path testing");
+
 // A cleared encounter must not freeze developer-spawned enemies.
 updateEnemies(scene);
 assert.ok(spawnedEnemies.entries.some(entry => Math.hypot(entry.sprite.velocityX ?? 0, entry.sprite.velocityY ?? 0) > 0),
@@ -153,11 +200,17 @@ assert.ok(Math.hypot(cursorObstacle.entries[0].instance.placement.x - 620, curso
 // Bosses are available as real test entities, but defeating/removing them must
 // not complete the normal room or trigger the production boss-clear path.
 assert.equal(scene.bosses.getChildren().length, 0);
-const testBossSpawn = manager.spawn("enemy", "boss");
+const testBossSpawn = manager.spawn("enemy", "boss", {
+  behaviorMode: "immobile-ai",
+  healthMode: "immortal",
+});
 assert.equal(testBossSpawn.ok, true);
 assert.equal(testBossSpawn.spawnedCount, 1);
 const testBoss = testBossSpawn.entries[0].entity;
 assert.equal(testBoss.isDeveloperSpawned, true);
+assert.equal(testBoss.testBehaviorMode, "immobile-ai", "Boss receives selected behavior before its first update");
+assert.equal(testBoss.testHealthMode, "immortal", "Boss receives selected health mode before its first update");
+assert.equal(testBoss.health, testBoss.maxHealth, "immortal test boss starts at full HP");
 assert.equal(scene.roomManager.boss, testBoss);
 assert.equal(manager.remove(testBossSpawn.entries[0].id), true);
 assert.equal(scene.roomManager.boss, null);
@@ -198,9 +251,9 @@ roomManagerForClear.update();
 assert.equal(completeRoomCalls, 1, "developer-spawned test enemies do not block room completion");
 
 const remainingBeforeCleanup = manager.getEntries().length;
-assert.equal(remainingBeforeCleanup, 4, "dead test enemies and bosses are pruned while live enemies and obstacles remain selectable");
+assert.equal(remainingBeforeCleanup, 6, "dead test enemies and bosses are pruned while live enemies and obstacles remain selectable");
 const removed = manager.removeAll();
-assert.equal(removed, 4);
+assert.equal(removed, 6);
 assert.equal(manager.getEntries().length, 0);
 assert.equal(scene.enemies.getChildren().filter(sprite => sprite.active !== false).length, 0,
   "cleanup removes test enemies without invoking their reward/death path");

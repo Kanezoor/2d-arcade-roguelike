@@ -2,6 +2,21 @@ import { spawnEnemy, isSpawnPositionClear } from "../managers/EnemyManager.js";
 import { isPointInsideRoom } from "../world/RoomGeometry.js";
 import Boss from "../entities/Boss.js";
 
+export const TEST_ACTOR_BEHAVIOR_MODES = Object.freeze([
+  { id: "full-ai", label: "Full AI" },
+  { id: "passive-target", label: "Passive Target" },
+  { id: "stationary-attacker", label: "Stationary Attacker" },
+  { id: "immobile-ai", label: "Immobile AI" },
+]);
+
+export const TEST_ACTOR_HEALTH_MODES = Object.freeze([
+  { id: "normal", label: "Normal" },
+  { id: "immortal", label: "Immortal" },
+]);
+
+const VALID_BEHAVIOR_MODES = new Set(TEST_ACTOR_BEHAVIOR_MODES.map(mode => mode.id));
+const VALID_HEALTH_MODES = new Set(TEST_ACTOR_HEALTH_MODES.map(mode => mode.id));
+
 export const TEST_LAB_ENEMY_TYPES = Object.freeze([
   { id: "blue", label: "Blue / Standard" },
   { id: "ranged", label: "Ranged" },
@@ -70,6 +85,14 @@ export default class TestLabSpawnManager {
       x: entry.kind === "enemy" || entry.kind === "boss" ? entry.entity.sprite.x : entry.instance.placement.x,
       y: entry.kind === "enemy" || entry.kind === "boss" ? entry.entity.sprite.y : entry.instance.placement.y,
       destroyed: entry.kind === "obstacle" && Boolean(entry.instance.isDestroyed),
+      behaviorMode: entry.kind === "enemy" || entry.kind === "boss"
+        ? (entry.entity.testBehaviorMode ?? "full-ai")
+        : null,
+      healthMode: entry.kind === "enemy" || entry.kind === "boss"
+        ? (entry.entity.testHealthMode ?? "normal")
+        : null,
+      health: entry.kind === "enemy" || entry.kind === "boss" ? entry.entity.health : null,
+      maxHealth: entry.kind === "enemy" || entry.kind === "boss" ? entry.entity.maxHealth : null,
     }));
   }
 
@@ -164,17 +187,24 @@ export default class TestLabSpawnManager {
     }) ?? null;
   }
 
-  spawn(category, typeId, { quantity = 1, layout = "near-player" } = {}) {
-    if (category === "enemy") return this.spawnEnemies(typeId, { quantity, layout });
-    if (category === "obstacle") return this.spawnObstacle(typeId, { layout });
+  spawn(category, typeId, options = {}) {
+    if (category === "enemy") return this.spawnEnemies(typeId, options);
+    if (category === "obstacle") return this.spawnObstacle(typeId, options);
     return { ok: false, reason: "Choose an enemy or obstacle category." };
   }
 
-  spawnEnemies(enemyType, { quantity = 1, layout = "near-player" } = {}) {
+  spawnEnemies(enemyType, {
+    quantity = 1,
+    layout = "near-player",
+    behaviorMode = "full-ai",
+    healthMode = "normal",
+  } = {}) {
     if (!TEST_LAB_ENEMY_TYPES.some(type => type.id === enemyType)) {
       return { ok: false, reason: `Unknown enemy type "${enemyType}".` };
     }
-    if (enemyType === "boss") return this.spawnBoss({ layout });
+    if (enemyType === "boss") return this.spawnBoss({ layout, behaviorMode, healthMode });
+    if (!VALID_BEHAVIOR_MODES.has(behaviorMode)) behaviorMode = "full-ai";
+    if (!VALID_HEALTH_MODES.has(healthMode)) healthMode = "normal";
     const room = this.scene?.roomManager?.currentRoomData;
     const anchor = layout === "at-cursor" ? this.getCursorAnchor() : this.getPlayerAnchor();
     if (!room || !anchor) return { ok: false, reason: layout === "at-cursor" ? "Move the pointer into the room before spawning." : "A loaded room and player position are required." };
@@ -202,6 +232,10 @@ export default class TestLabSpawnManager {
       enemy.isDeveloperSpawned = true;
       enemy.testSpawnId = id;
       enemy.sprite.testSpawned = true;
+      enemy.testBehaviorMode = "full-ai";
+      enemy.testHealthMode = "normal";
+      enemy.setTestBehaviorMode?.(behaviorMode);
+      enemy.setTestHealthMode?.(healthMode);
       const type = TEST_LAB_ENEMY_TYPES.find(item => item.id === enemyType);
       const entry = {
         id,
@@ -224,7 +258,7 @@ export default class TestLabSpawnManager {
     };
   }
 
-  spawnBoss({ layout = "near-player" } = {}) {
+  spawnBoss({ layout = "near-player", behaviorMode = "full-ai", healthMode = "normal" } = {}) {
     const roomManager = this.scene?.roomManager;
     if (!roomManager?.currentRoomData || !this.scene?.bosses?.add) {
       return { ok: false, reason: "A loaded room is required to spawn a boss." };
@@ -243,6 +277,10 @@ export default class TestLabSpawnManager {
     sprite.setFixedRotation?.();
     this.scene.bosses.add(sprite);
     const boss = new Boss(sprite, this.scene, { isDeveloperSpawned: true });
+    boss.testBehaviorMode = "full-ai";
+    boss.testHealthMode = "normal";
+    boss.setTestBehaviorMode?.(VALID_BEHAVIOR_MODES.has(behaviorMode) ? behaviorMode : "full-ai");
+    boss.setTestHealthMode?.(VALID_HEALTH_MODES.has(healthMode) ? healthMode : "normal");
     boss.testSpawnId = `test-boss-${this.nextId++}`;
     sprite.testSpawned = true;
     roomManager.boss = boss;
@@ -280,6 +318,92 @@ export default class TestLabSpawnManager {
     };
     this.entries.push(entry);
     return { ok: true, entries: [entry], spawnedCount: 1, failedCount: 0 };
+  }
+
+
+  getActorControlState(id) {
+    const entry = this.getEntry(id);
+    if (!entry || !["enemy", "boss"].includes(entry.kind) || !entry.entity?.isDeveloperSpawned) return null;
+    return {
+      id: entry.id,
+      kind: entry.kind,
+      behaviorMode: entry.entity.testBehaviorMode ?? "full-ai",
+      healthMode: entry.entity.testHealthMode ?? "normal",
+      health: entry.entity.health,
+      maxHealth: entry.entity.maxHealth,
+    };
+  }
+
+  setActorBehaviorMode(id, mode) {
+    const entry = this.getEntry(id);
+    if (!entry || !["enemy", "boss"].includes(entry.kind) || !entry.entity?.isDeveloperSpawned) {
+      return { ok: false, reason: "Select a spawned test enemy or boss first." };
+    }
+    if (!VALID_BEHAVIOR_MODES.has(mode)) {
+      return { ok: false, reason: `Unknown test behavior mode "${mode}".` };
+    }
+    const actor = entry.entity;
+    actor.testBehaviorMode = mode;
+    const applied = typeof actor.setTestBehaviorMode === "function"
+      ? actor.setTestBehaviorMode(mode)
+      : false;
+    if (!applied) {
+      actor.testBehaviorMode = mode;
+      if (mode !== "full-ai") {
+        actor.sprite?.setVelocity?.(0, 0);
+        if (Number.isFinite(actor.kbX)) actor.kbX = 0;
+        if (Number.isFinite(actor.kbY)) actor.kbY = 0;
+      }
+    }
+    return { ok: true, behaviorMode: mode, id: entry.id };
+  }
+
+  setActorHealthMode(id, mode) {
+    const entry = this.getEntry(id);
+    if (!entry || !["enemy", "boss"].includes(entry.kind) || !entry.entity?.isDeveloperSpawned) {
+      return { ok: false, reason: "Select a spawned test enemy or boss first." };
+    }
+    if (!VALID_HEALTH_MODES.has(mode)) {
+      return { ok: false, reason: `Unknown test health mode "${mode}".` };
+    }
+    const applied = typeof entry.entity.setTestHealthMode === "function"
+      ? entry.entity.setTestHealthMode(mode)
+      : false;
+    if (!applied) entry.entity.testHealthMode = mode;
+    return { ok: true, healthMode: mode, id: entry.id };
+  }
+
+  getActorEntries() {
+    return this.getEntries().filter(entry =>
+      (entry.kind === "enemy" || entry.kind === "boss") && entry.id && entry.healthMode !== null
+    );
+  }
+
+  setActorBehaviorModeAll(mode) {
+    if (!VALID_BEHAVIOR_MODES.has(mode)) return { ok: false, count: 0, reason: `Unknown test behavior mode "${mode}".` };
+    const entries = this.getActorEntries();
+    let count = 0;
+    for (const entry of entries) {
+      if (this.setActorBehaviorMode(entry.id, mode).ok) count += 1;
+    }
+    return { ok: count > 0, count, behaviorMode: mode, reason: count ? null : "No live test enemies or bosses are available." };
+  }
+
+  setActorHealthModeAll(mode) {
+    if (!VALID_HEALTH_MODES.has(mode)) return { ok: false, count: 0, reason: `Unknown test health mode "${mode}".` };
+    const entries = this.getActorEntries();
+    let count = 0;
+    for (const entry of entries) {
+      if (this.setActorHealthMode(entry.id, mode).ok) count += 1;
+    }
+    return { ok: count > 0, count, healthMode: mode, reason: count ? null : "No live test enemies or bosses are available." };
+  }
+
+  removeAllActors() {
+    const ids = this.getActorEntries().map(entry => entry.id);
+    let removed = 0;
+    for (const id of ids) if (this.remove(id)) removed += 1;
+    return removed;
   }
 
   remove(id) {

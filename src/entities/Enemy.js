@@ -22,6 +22,9 @@ export default class Enemy {
 
     this.health = config.health;
     this.maxHealth = config.health;
+    this.isDeveloperSpawned = config.isDeveloperSpawned === true;
+    this.testBehaviorMode = "full-ai";
+    this.testHealthMode = "normal";
     this.isDead = false;
     const requestedHealthBarMode = config.healthBarMode ?? "on-damage";
     this.healthBarMode = ["always", "on-damage", "hidden"].includes(requestedHealthBarMode)
@@ -396,6 +399,38 @@ export default class Enemy {
 
   }
 
+  setTestBehaviorMode(mode) {
+    const validModes = ["full-ai", "passive-target", "stationary-attacker", "immobile-ai"];
+    if (!this.isDeveloperSpawned || !validModes.includes(mode)) return false;
+    this.testBehaviorMode = mode;
+    if (mode !== "full-ai") {
+      this.sprite?.setVelocity?.(0, 0);
+      this.kbX = 0;
+      this.kbY = 0;
+    }
+    if (["passive-target", "stationary-attacker"].includes(mode)) {
+      this.burnReactionState = null;
+      this.environmentalTacticalState = null;
+    }
+    return true;
+  }
+
+  setTestHealthMode(mode) {
+    if (!this.isDeveloperSpawned || !["normal", "immortal"].includes(mode)) return false;
+    this.testHealthMode = mode;
+    this.testImmortalDamageTaken = 0;
+    if (mode === "immortal") {
+      // Restore the actor immediately when Immortal is enabled. Subsequent
+      // hits are fully processed but do not lower HP, so damage numbers,
+      // status procs, Poise and the testing lab continue to receive each hit.
+      this.health = this.maxHealth;
+      this.testImmortalStartingHealth = this.health;
+    } else {
+      this.testImmortalStartingHealth = null;
+    }
+    return true;
+  }
+
   get maxPoise() {
     return this.hasPoise ? (this.poiseState?.maxPoise ?? 0) : 0;
   }
@@ -462,7 +497,12 @@ export default class Enemy {
     const effectiveDamage = Math.max(0, Number.isFinite(context.finalDamage)
       ? context.finalDamage
       : context.baseDamage);
-    this.health -= effectiveDamage;
+    const immortalTestActor = this.isDeveloperSpawned && this.testHealthMode === "immortal";
+    if (immortalTestActor) {
+      this.testImmortalDamageTaken = Math.max(0, Number(this.testImmortalDamageTaken) || 0) + effectiveDamage;
+    } else {
+      this.health -= effectiveDamage;
+    }
 
     createParticles(
       this.scene,
@@ -500,7 +540,7 @@ export default class Enemy {
       }
     }
 
-    if (this.health <= 0) {
+    if (!immortalTestActor && this.health <= 0) {
       this.health = 0;
       this.isDead = true;
       this.scene?.statusEffectSystem?.clearTarget?.(this);
@@ -529,7 +569,9 @@ export default class Enemy {
       return true;
     }
 
-    return true;
+    return immortalTestActor
+      ? { appliedDamage: effectiveDamage, immortal: true }
+      : true;
   }
 
 }
